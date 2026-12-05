@@ -24,22 +24,24 @@ The original "Xiaoxiang Electric" (小象电动) client is a full-featured app, 
 
 ### Device Scanning & Connection
 
-- Filters nearby devices by JBD BLE Service UUID; 8-second scan window; pull-to-refresh supported.
-- Parses advertisement payloads to distinguish **battery** vs. **display** devices; shows RSSI signal strength bar and dBm value.
+- Filters nearby devices by JBD BLE Service UUID. Each scan lasts up to 8 seconds, and discovered devices can be selected as they appear. Refresh from the toolbar or pull down once the scan ends.
+- Groups batteries and displays in discovery order within each group. Each row shows the full BLE address and signal strength, with a label for the last selected device.
 - Inline recovery buttons for denied permissions, disabled Bluetooth, and (on Android 6–11) disabled location services (re-request permission or jump straight to the relevant system settings).
 - **Auto-connect on launch** to the last manually selected device; auto-reconnect after unexpected disconnection with a 5-second initial backoff up to 30 seconds; manual disconnect or tapping cancel reconnect stops the current reconnect round.
 
 ### Real-time Overview
 
-- **Main capacity card**: SOC percentage with progress bar, charging/discharging/idle status badge, time-to-full / time-to-empty estimates, remaining capacity vs. learned/nominal capacity.
-- **Electrical data**: total voltage, current, real-time power, cycle count.
-- **BMS status**: charge/discharge MOS switch state, cell balancing summary, 13 protection status badges.
+- **Key readings** show state of charge, charging status, total voltage, current, and instantaneous power. Active protection reasons appear above the charge reading.
+- **BMS status** shows the charge and discharge MOS switches, cell balancing, and full protection details. Select **View all** on the protection notice to jump to this section.
+- **Capacity** shows remaining and learned or nominal capacity, cycle count, and time-to-full or time-to-empty estimates.
 - **Battery pack & temperature**: cell count, NTC count, firmware version, MOS & per-probe temperature grid, temperature-delta calculation, switchable between Celsius (℃) and Fahrenheit (℉).
-- **Cell voltages**: min / max / delta / average summary, plus per-cell voltage with progress bars (marking highest, lowest, and balancing cells).
+- **Cell voltages**: min / max / delta / average summary, plus per-cell voltage with progress bars (marking highest, lowest, and balancing cells); choose list or grid layout for individual cells in Settings.
 
 ### Read-only Parameters
 
 26 read-only parameters in **5 groups: Connection, Battery Info, Capacity, Electrical Parameters, Status & Protection**, covering BLE name, BLE address, BMS version, production date, BMS/battery model, manufacturer, serial number, barcode, various capacities, charge/discharge MOS state, extended flags, Alter value, balancing current, and full balancing/protection status text.
+
+See the available Bluetooth name and BLE address as soon as the connection starts. Group links appear when the first basic reading arrives. Battery model and serial number lead the Battery Info group, and long values wrap onto multiple lines.
 
 ### Landscape Dashboard
 
@@ -49,7 +51,7 @@ When connected, enter a fullscreen immersive landscape dashboard from the top ba
 
 - **Theme**: follow system / always dark / always light.
 - **Language**: follow system / Simplified Chinese / English; `locales_config.xml` configured for Android 13+ per-app system language settings.
-- **Refresh rate**: 1 s / 2 s / 5 s / 10 s (default 2 s).
+- **Refresh interval** can be set to 1, 2, 5, or 10 seconds. The default is 2 seconds.
 - **About & licenses**: shows version info, repository link, and full open-source license texts for all runtime dependencies.
 
 ## Permissions & Privacy
@@ -69,12 +71,12 @@ OpenJBD declares only the minimal permission set required for BLE scanning and c
 2. Pick the target BMS from the device list and wait for connection and service discovery.
 3. On the **Overview** tab, view real-time capacity, electrical parameters, temperature, and per-cell voltages; switch to the **Parameters** tab for read-only extended parameters.
 4. While connected, tap the fullscreen icon in the top bar of the Overview tab to enter the **landscape dashboard**, or tap the disconnect icon to disconnect.
-5. To automatically restore the last connected battery on launch, enable "Auto-connect on launch" in **Settings**.
+5. To connect to the last device on launch and reconnect after an unexpected disconnect, enable **Auto-connect and reconnect** in Settings.
 
 ## Architecture & Documentation
 
 - **Language & toolchain**: 100% Kotlin (`2.3.21`), AGP `9.0.1`, Gradle `9.1.0` (Kotlin DSL + Version Catalog), JDK `17`.
-- **UI & navigation**: Jetpack Compose Material 3 (Compose BOM `2026.06.00`) + Navigation Compose `2.9.8`; on large screens (width `>= 600dp` and height `>= 280dp`) a side `NavigationRail` is used automatically.
+- **UI & navigation**: Jetpack Compose Material 3 (Compose BOM `2026.06.00`) + Navigation Compose `2.9.8`; on large screens (width `>= 600dp` and height `>= 280dp`) a side `NavigationRail` is used automatically. Tablet widths (`>= 840dp`, more columns at `>= 1180dp`) reflow Overview, Parameters and Settings into multi-column panels, with the page measure widening to `900dp` / `1180dp`.
 - **Icons**: local [Material Symbols Rounded](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web) vector icons (24 dp baseline; filled when selected, outlined otherwise for main navigation).
 - **Dependency injection & state flow**: Hilt `2.60.1` (KSP) manages singletons; `BmsConnectionManager` schedules the BLE GATT queue and writes state into `BmsRepository`'s `StateFlow<BmsUiState>`; UI reacts via `collectAsStateWithLifecycle()`.
 
