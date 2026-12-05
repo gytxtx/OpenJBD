@@ -20,16 +20,16 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.provider.Settings
-import android.view.LayoutInflater
-import android.view.View
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.button.MaterialButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.gytxtx.openjbd.ble.BleConstants
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -47,40 +47,39 @@ class DeviceListActivity : AppCompatActivity() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private val scanResults = LinkedHashMap<String, ScanResult>()
+    private val scanResults = LinkedHashMap<String, DiscoveredDevice>()
 
     private var adapter: BluetoothAdapter? = null
     private var scanner: BluetoothLeScanner? = null
-    private var scanning = false
+    private var scanCallback: ScanCallback? = null
     private var waitingForAppSettings = false
-    private var scanCallbackCount = 0
-    private lateinit var deviceList: LinearLayout
-    private lateinit var placeholderDevices: LinearLayout
-    private lateinit var placeholderIcon: ImageView
-    private lateinit var placeholderTitle: TextView
-    private lateinit var placeholderSubtitle: TextView
-    private lateinit var statusText: TextView
-    private lateinit var permissionActionButton: MaterialButton
-    private lateinit var toolbar: MaterialToolbar
-    private lateinit var swipeRefresh: SwipeRefreshLayout
+    private var uiState by mutableStateOf(DeviceListUiState(
+        DeviceListPlaceholder(R.string.device_placeholder_scanning_title, scanningSubtitle())
+    ))
 
     private val stopScanRunnable = Runnable { stopScan() }
 
-    private val scanCallback = object : ScanCallback() {
+    private fun newScanCallback() = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            addScanResult(result)
+            if (scanCallback === this) addScanResult(result)
         }
 
         override fun onBatchScanResults(results: List<ScanResult>) {
-            for (result in results) {
-                addScanResult(result)
-            }
+            if (scanCallback === this) results.forEach(::addScanResult)
         }
 
         override fun onScanFailed(errorCode: Int) {
-            scanning = false
-            setRefreshing(false)
-            setStatus(getString(R.string.status_scan_failed, errorCode))
+            if (scanCallback !== this) return
+            scanCallback = null
+            handler.removeCallbacks(stopScanRunnable)
+            uiState = uiState.copy(
+                refreshing = false,
+                status = getString(R.string.status_scan_failed, errorCode),
+                placeholder = DeviceListPlaceholder(
+                    R.string.device_placeholder_scanner_unavailable_title,
+                    R.string.device_placeholder_scanner_unavailable_subtitle
+                )
+            )
         }
     }
 
@@ -94,34 +93,19 @@ class DeviceListActivity : AppCompatActivity() {
         val manager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         adapter = manager?.adapter
         scanner = adapter?.bluetoothLeScanner
-        setContentView(R.layout.activity_device_list)
-        SystemBars.applyAppBars(this)
-        toolbar = findViewById(R.id.device_top_app_bar)
-        toolbar.setNavigationIconTint(getColorCompat(R.color.on_primary))
-        swipeRefresh = findViewById(R.id.device_swipe_refresh)
-        swipeRefresh.setColorSchemeResources(R.color.primary, R.color.accent)
-        swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.surface)
-        swipeRefresh.setOnRefreshListener { startScanWithPermissions() }
-        statusText = findViewById(R.id.txt_device_status)
-        deviceList = findViewById(R.id.list_devices)
-        placeholderDevices = findViewById(R.id.placeholder_devices)
-        placeholderIcon = findViewById(R.id.img_device_placeholder)
-        placeholderTitle = findViewById(R.id.txt_device_placeholder_title)
-        placeholderSubtitle = findViewById(R.id.txt_device_placeholder_subtitle)
-        permissionActionButton = findViewById(R.id.btn_device_permission_action)
-        permissionActionButton.setOnClickListener { recoverBlePermission() }
-        toolbar.setNavigationOnClickListener { finish() }
-        toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_refresh) {
-                startScanWithPermissions()
-                true
-            } else {
-                false
+        enableEdgeToEdge()
+        setContent {
+            OpenJbdTheme {
+                DeviceListScreen(
+                    state = uiState,
+                    onRefresh = ::startScanWithPermissions,
+                    onRecoverPermission = ::recoverBlePermission,
+                    onOpenSystemSettings = { action -> startActivity(Intent(action)) },
+                    onSelect = ::selectDevice,
+                    onBack = ::finish
+                )
             }
         }
-        val refreshIcon = toolbar.menu.findItem(R.id.action_refresh)
-        refreshIcon?.icon?.setTint(getColorCompat(R.color.on_primary))
-        showPlaceholder(getString(R.string.device_placeholder_scanning_title), scanningSubtitle())
         startScanWithPermissions()
     }
 
@@ -150,8 +134,8 @@ class DeviceListActivity : AppCompatActivity() {
             toast(getString(R.string.toast_bluetooth_off))
             setStatus(getString(R.string.status_bluetooth_off))
             showPlaceholder(
-                getString(R.string.device_placeholder_bluetooth_off_title),
-                getString(R.string.device_placeholder_bluetooth_off_subtitle)
+                R.string.device_placeholder_bluetooth_off_title,
+                R.string.device_placeholder_bluetooth_off_subtitle
             )
             return
         }
@@ -165,9 +149,9 @@ class DeviceListActivity : AppCompatActivity() {
             setRefreshing(false)
             setStatus(getString(R.string.status_location_off))
             showPlaceholder(
-                getString(R.string.device_placeholder_location_off_title),
-                getString(R.string.device_placeholder_location_off_subtitle),
-                R.drawable.ic_location_off_outline_24
+                R.string.device_placeholder_location_off_title,
+                R.string.device_placeholder_location_off_subtitle,
+                R.drawable.ic_location_off_24
             )
             return
         }
@@ -183,18 +167,17 @@ class DeviceListActivity : AppCompatActivity() {
             setRefreshing(false)
             setStatus(getString(R.string.status_ble_scanner_unavailable))
             showPlaceholder(
-                getString(R.string.device_placeholder_scanner_unavailable_title),
-                getString(R.string.device_placeholder_scanner_unavailable_subtitle)
+                R.string.device_placeholder_scanner_unavailable_title,
+                R.string.device_placeholder_scanner_unavailable_subtitle
             )
             return
         }
         stopScan()
         scanResults.clear()
-        scanCallbackCount = 0
-        showPlaceholder(getString(R.string.device_placeholder_scanning_title), scanningSubtitle())
-        scanning = true
-        setRefreshing(true)
-        setStatus(getString(R.string.status_scanning))
+        showPlaceholder(R.string.device_placeholder_scanning_title, scanningSubtitle())
+        val callback = newScanCallback()
+        scanCallback = callback
+        uiState = uiState.copy(refreshing = true, status = getString(R.string.status_scanning))
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setReportDelay(0L)
@@ -204,98 +187,78 @@ class DeviceListActivity : AppCompatActivity() {
                 .setServiceUuid(ParcelUuid(BleConstants.SERVICE_UUID))
                 .build()
         )
-        scanner?.startScan(filters, settings, scanCallback)
+        scanner?.startScan(filters, settings, callback)
         handler.postDelayed(stopScanRunnable, SCAN_MS)
     }
 
     @SuppressLint("MissingPermission")
     private fun stopScan() {
         handler.removeCallbacks(stopScanRunnable)
-        if (scanning && scanner != null) {
-            scanner!!.stopScan(scanCallback)
-        }
-        if (scanning) {
-            setStatus(getString(R.string.status_found_devices, scanResults.size, scanCallbackCount))
+        val callback = scanCallback
+        scanCallback = null
+        if (callback != null) {
+            scanner?.stopScan(callback)
+            val count = scanResults.size
+            setStatus(resources.getQuantityString(R.plurals.status_found_devices, count, count))
             if (scanResults.isEmpty()) {
                 showPlaceholder(
-                    getString(R.string.device_placeholder_no_devices_title),
-                    getString(R.string.device_placeholder_no_devices_subtitle)
+                    R.string.device_placeholder_no_devices_title,
+                    R.string.device_placeholder_no_devices_subtitle
                 )
             }
         }
-        scanning = false
         setRefreshing(false)
     }
 
     @SuppressLint("MissingPermission")
     private fun addScanResult(result: ScanResult) {
-        scanCallbackCount++
-        val device = result.device
-        val address = device.address
+        val address = result.device.address
+        recordScanResult(address) {
+            DiscoveredDevice(address, deviceName(result), result.rssi, isDisplayDevice(result))
+        }
+    }
+
+    @VisibleForTesting
+    internal fun recordScanResult(address: String, device: () -> DiscoveredDevice) {
         if (scanResults.containsKey(address)) {
             return
         }
-        scanResults[address] = result
-        if (scanResults.size == 1) {
-            deviceList.removeAllViews()
-            placeholderDevices.visibility = View.GONE
-            deviceList.visibility = View.VISIBLE
-        }
-        val name = deviceName(result)
-        val display = isDisplayDevice(result)
-        val row = LayoutInflater.from(this).inflate(R.layout.row_device_list_item, deviceList, false)
-        val icon = row.findViewById<ImageView>(R.id.img_device_type)
-        val title = row.findViewById<TextView>(R.id.txt_device_title)
-        val subtitle = row.findViewById<TextView>(R.id.txt_device_subtitle)
-        icon.setImageResource(if (display) R.drawable.ic_monitor_24 else R.drawable.ic_battery_4_bar_24)
-        icon.contentDescription =
-            if (display) getString(R.string.device_type_display) else getString(R.string.device_type_battery)
-        icon.setColorFilter(getColorCompat(R.color.icon_default))
-        title.text = name
-        subtitle.text = getString(
-            R.string.device_row_subtitle,
-            if (display) getString(R.string.device_type_display) else getString(R.string.device_type_battery),
-            address,
-            result.rssi
+        scanResults[address] = device()
+        uiState = uiState.copy(devices = scanResults.values.toList())
+    }
+
+    private fun selectDevice(device: DiscoveredDevice) {
+        val data = Intent()
+            .putExtra(EXTRA_DEVICE_ADDRESS, device.address)
+            .putExtra(EXTRA_DEVICE_NAME, device.name)
+        setResult(RESULT_OK, data)
+        finish()
+    }
+
+    private fun showPlaceholder(
+        @StringRes title: Int,
+        @StringRes subtitle: Int,
+        @DrawableRes icon: Int = R.drawable.ic_bluetooth_searching_24,
+        recovery: PermissionRecovery? = null
+    ) {
+        uiState = uiState.copy(
+            placeholder = DeviceListPlaceholder(title, subtitle, icon, recovery),
+            devices = emptyList()
         )
-        row.setOnClickListener {
-            val data = Intent()
-            data.putExtra(EXTRA_DEVICE_ADDRESS, result.device.address)
-            data.putExtra(EXTRA_DEVICE_NAME, name)
-            setResult(RESULT_OK, data)
-            finish()
-        }
-        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(72))
-        deviceList.addView(row, params)
-    }
-
-    private fun showPlaceholder(title: String, subtitle: String) {
-        showPlaceholder(title, subtitle, R.drawable.ic_bluetooth_searching_24)
-    }
-
-    private fun showPlaceholder(title: String, subtitle: String, iconRes: Int) {
-        placeholderIcon.setImageResource(iconRes)
-        placeholderTitle.text = title
-        placeholderSubtitle.text = subtitle
-        permissionActionButton.visibility = View.GONE
-        placeholderDevices.visibility = View.VISIBLE
-        deviceList.visibility = View.GONE
-        deviceList.removeAllViews()
     }
 
     private fun showPermissionDeniedPlaceholder() {
+        val recovery = if (shouldOpenAppSettings(canShowAnyPermissionRationale())) {
+            PermissionRecovery.OpenSettings
+        } else {
+            PermissionRecovery.Request
+        }
         showPlaceholder(
-            getString(R.string.device_placeholder_permission_denied_title),
-            getString(R.string.device_placeholder_permission_denied_subtitle),
-            R.drawable.ic_bluetooth_disabled_24
+            R.string.device_placeholder_permission_denied_title,
+            R.string.device_placeholder_permission_denied_subtitle,
+            R.drawable.ic_bluetooth_disabled_24,
+            recovery
         )
-        val canShowAnyRationale = canShowAnyPermissionRationale()
-        val openSettings = shouldOpenAppSettings(canShowAnyRationale)
-        permissionActionButton.setText(
-            if (openSettings) R.string.action_open_app_settings else R.string.action_grant_permission
-        )
-        permissionActionButton.tag = openSettings
-        permissionActionButton.visibility = View.VISIBLE
     }
 
     private fun canShowAnyPermissionRationale(): Boolean {
@@ -309,9 +272,8 @@ class DeviceListActivity : AppCompatActivity() {
         return false
     }
 
-    private fun recoverBlePermission() {
-        val openSettings = (permissionActionButton.tag as? Boolean) == true
-        if (openSettings) {
+    private fun recoverBlePermission(recovery: PermissionRecovery) {
+        if (recovery == PermissionRecovery.OpenSettings) {
             waitingForAppSettings = true
             val intent = Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -324,11 +286,12 @@ class DeviceListActivity : AppCompatActivity() {
         requestPermissions(requiredPermissions(), REQUEST_BLE_PERMISSIONS)
     }
 
-    private fun scanningSubtitle(): String {
+    @StringRes
+    private fun scanningSubtitle(): Int {
         if (Build.VERSION.SDK_INT < 31) {
-            return getString(R.string.device_placeholder_scanning_subtitle_legacy_location)
+            return R.string.device_placeholder_scanning_subtitle_legacy_location
         }
-        return getString(R.string.device_placeholder_scanning_subtitle)
+        return R.string.device_placeholder_scanning_subtitle
     }
 
     private fun isDisplayDevice(result: ScanResult): Boolean {
@@ -405,7 +368,7 @@ class DeviceListActivity : AppCompatActivity() {
             return
         }
         if (hasBlePermissions()) {
-            startScan()
+            startScanWithPermissions()
         } else {
             setRefreshing(false)
             toast(getString(R.string.toast_ble_permission_denied))
@@ -426,7 +389,7 @@ class DeviceListActivity : AppCompatActivity() {
     }
 
     private fun setStatus(status: String) {
-        statusText.text = status
+        uiState = uiState.copy(status = status)
     }
 
     private fun toast(message: String) {
@@ -434,8 +397,6 @@ class DeviceListActivity : AppCompatActivity() {
     }
 
     private fun setRefreshing(refreshing: Boolean) {
-        swipeRefresh.isRefreshing = refreshing
+        uiState = uiState.copy(refreshing = refreshing)
     }
-
-    private fun getColorCompat(colorRes: Int): Int = getColor(colorRes)
 }

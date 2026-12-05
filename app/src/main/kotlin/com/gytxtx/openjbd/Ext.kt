@@ -26,7 +26,12 @@ fun Context.balanceSummary(info: JbdBasicInfo): String {
     else getString(R.string.balance_cells, builder.toString())
 }
 
-fun Context.protectionSummary(info: JbdBasicInfo): String {
+fun Context.protectionSummary(info: JbdBasicInfo): String =
+    activeProtectionLabels(info).joinToString("\n").ifEmpty {
+        getString(if (info.protectionState == 0) R.string.protection_none else R.string.protection_active)
+    }
+
+internal fun Context.activeProtectionLabels(info: JbdBasicInfo): List<String> {
     val labels = intArrayOf(
         R.string.protection_cell_over_voltage,
         R.string.protection_cell_under_voltage,
@@ -42,11 +47,7 @@ fun Context.protectionSummary(info: JbdBasicInfo): String {
         R.string.protection_ic_error,
         R.string.protection_software_lock_mos
     )
-    val builder = StringBuilder()
-    for (i in 0 until minOf(info.protectionStates.size, labels.size)) {
-        if (!info.protectionStates[i]) continue
-        if (builder.isNotEmpty()) builder.append(" / ")
-        builder.append(getString(labels[i]))
+    return labels.indices.mapNotNull { index ->
+        if (info.protectionStates.getOrNull(index) == true) getString(labels[index]) else null
     }
-    return if (builder.isEmpty()) getString(R.string.protection_none) else builder.toString()
 }

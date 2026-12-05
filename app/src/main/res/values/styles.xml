@@ -1,172 +1,37 @@
 <resources>
-    <style name="AppTheme" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
         <item name="colorPrimary">@color/primary</item>
-        <item name="colorPrimaryVariant">@color/primary_dark</item>
-        <item name="colorPrimaryDark">@color/primary_dark</item>
-        <item name="colorSecondary">@color/accent</item>
-        <item name="colorSecondaryVariant">@color/accent_dark</item>
-        <item name="android:colorBackground">@color/app_bg</item>
-        <item name="colorSurface">@color/surface</item>
-        <item name="colorError">@color/error</item>
         <item name="colorOnPrimary">@color/on_primary</item>
+        <item name="colorPrimaryContainer">@color/primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/on_primary_container</item>
+        <item name="colorSecondary">@color/secondary</item>
         <item name="colorOnSecondary">@color/on_secondary</item>
-        <item name="colorOnSurface">@color/text_primary</item>
-        <item name="colorOnBackground">@color/text_primary</item>
+        <item name="colorSecondaryContainer">@color/secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/on_secondary_container</item>
+        <item name="colorTertiary">@color/tertiary</item>
+        <item name="colorOnTertiary">@color/on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/on_tertiary_container</item>
+        <item name="android:colorBackground">@color/surface</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/on_surface</item>
+        <item name="colorSurfaceVariant">@color/surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/on_surface_variant</item>
+        <item name="colorOutline">@color/outline</item>
+        <item name="colorError">@color/error</item>
         <item name="colorOnError">@color/on_error</item>
-        <item name="colorControlNormal">@color/icon_default</item>
-        <item name="android:windowBackground">@color/app_bg</item>
-        <item name="android:statusBarColor">@color/primary_dark</item>
-        <item name="android:navigationBarColor">@color/surface</item>
-        <item name="toolbarStyle">@style/Widget.OpenJbd.Toolbar</item>
-        <item name="materialCardViewStyle">@style/OpenJbdMaterialCard</item>
-        <item name="bottomNavigationStyle">@style/Widget.OpenJbd.BottomNavigation</item>
-        <!-- API 35+: opt out of enforced edge-to-edge. Ignored on older platforms, so it must live
-             in the base theme rather than a values-v35 override, which would replace this whole
-             style (resource styles are not merged across configurations). -->
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+        <item name="colorErrorContainer">@color/error_container</item>
+        <item name="colorOnErrorContainer">@color/on_error_container</item>
+        <item name="colorOnBackground">@color/on_surface</item>
+        <item name="android:windowBackground">@color/surface</item>
     </style>
 
     <style name="DashboardTheme" parent="AppTheme">
         <item name="android:windowBackground">@color/dashboard_background</item>
+        <item name="android:colorBackground">@color/dashboard_background</item>
+        <item name="android:statusBarColor">@color/dashboard_background</item>
+        <item name="android:navigationBarColor">@color/dashboard_background</item>
     </style>
 
-    <style name="OpenJbdMaterialCard" parent="Widget.MaterialComponents.CardView">
-        <item name="cardBackgroundColor">@color/surface_elevation_2</item>
-        <item name="strokeWidth">0dp</item>
-        <item name="cardCornerRadius">4dp</item>
-        <item name="cardElevation">2dp</item>
-        <item name="cardUseCompatPadding">true</item>
-    </style>
-
-    <style name="OpenJbdOutlinedCard" parent="Widget.MaterialComponents.CardView">
-        <item name="cardBackgroundColor">@color/surface</item>
-        <item name="strokeColor">@color/card_outline</item>
-        <item name="strokeWidth">1dp</item>
-        <item name="cardCornerRadius">4dp</item>
-        <item name="cardElevation">0dp</item>
-        <item name="cardUseCompatPadding">true</item>
-    </style>
-
-    <style name="Widget.OpenJbd.Toolbar" parent="Widget.MaterialComponents.Toolbar.Primary">
-        <item name="android:background">?attr/colorPrimary</item>
-        <item name="titleTextColor">?attr/colorOnPrimary</item>
-        <item name="subtitleTextColor">?attr/colorOnPrimary</item>
-        <item name="navigationIconTint">?attr/colorOnPrimary</item>
-        <item name="itemIconTint">?attr/colorOnPrimary</item>
-        <item name="elevation">4dp</item>
-    </style>
-
-    <style name="Widget.OpenJbd.BottomNavigation" parent="Widget.MaterialComponents.BottomNavigationView">
-        <item name="backgroundTint">?attr/colorSurface</item>
-        <item name="itemIconTint">@color/bottom_nav_item</item>
-        <item name="itemTextColor">@color/bottom_nav_item</item>
-        <item name="labelVisibilityMode">labeled</item>
-        <item name="elevation">8dp</item>
-    </style>
-
-    <style name="Widget" />
-
-    <style name="Widget.OpenJbd" />
-
-    <style name="OpenJbdSectionTitle">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:paddingTop">@dimen/space_24</item>
-        <item name="android:paddingBottom">@dimen/space_8</item>
-        <item name="android:textAppearance">@style/TextAppearance.MaterialComponents.Subtitle1</item>
-        <item name="android:textColor">@color/text_primary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.EmptyTitle" parent="TextAppearance.MaterialComponents.Headline5">
-        <item name="android:textColor">@color/text_primary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.EmptyBody" parent="TextAppearance.MaterialComponents.Body1">
-        <item name="android:textColor">@color/text_secondary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.Status" parent="TextAppearance.MaterialComponents.Body2" />
-
-    <style name="TextAppearance.OpenJbd.DeviceStatus" parent="TextAppearance.OpenJbd.Status">
-        <item name="android:textColor">@color/text_secondary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.StatusValue" parent="TextAppearance.OpenJbd.Status">
-        <item name="android:textColor">@color/text_primary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.MetricLabel" parent="TextAppearance.MaterialComponents.Caption">
-        <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.MetricValue" parent="TextAppearance.MaterialComponents.Headline6">
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.PrimaryMetricValue" parent="TextAppearance.MaterialComponents.Headline3">
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.Supporting" parent="TextAppearance.MaterialComponents.Caption">
-        <item name="android:textColor">@color/text_secondary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.CellLabel" parent="TextAppearance.MaterialComponents.Subtitle2">
-        <item name="android:textColor">@color/text_secondary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.CellValue" parent="TextAppearance.MaterialComponents.Subtitle1">
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.AboutTitle" parent="TextAppearance.MaterialComponents.Headline5">
-        <item name="android:textColor">@color/text_primary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.AboutBody" parent="TextAppearance.MaterialComponents.Body1">
-        <item name="android:textColor">@color/text_secondary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.ListItemTitle" parent="TextAppearance.MaterialComponents.Subtitle1">
-        <item name="android:textColor">@color/text_primary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.ListItemSubtitle" parent="TextAppearance.MaterialComponents.Body2">
-        <item name="android:textColor">@color/text_secondary</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.DashboardStatus" parent="TextAppearance.MaterialComponents.Subtitle2">
-        <item name="android:textColor">@color/dashboard_status</item>
-        <item name="android:textSize">@dimen/dashboard_status_size</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.DashboardLabel" parent="TextAppearance.MaterialComponents.Subtitle2">
-        <item name="android:textAllCaps">true</item>
-        <item name="android:textColor">@color/dashboard_text_secondary</item>
-        <item name="android:textSize">@dimen/dashboard_label_size</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.DashboardPrimaryValue" parent="TextAppearance.MaterialComponents.Headline3">
-        <item name="android:textColor">@color/dashboard_text_primary</item>
-        <item name="android:textSize">@dimen/dashboard_primary_value_size</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="TextAppearance.OpenJbd.DashboardMetricValue" parent="TextAppearance.MaterialComponents.Headline4">
-        <item name="android:textColor">@color/dashboard_text_primary</item>
-        <item name="android:textSize">@dimen/dashboard_metric_value_size</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="Widget.OpenJbd.SecondaryPanel">
-        <item name="android:background">@color/app_bg</item>
-        <item name="android:padding">@dimen/space_12</item>
-    </style>
 </resources>

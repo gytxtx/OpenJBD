@@ -23,11 +23,9 @@
     <dimen name="top_app_bar_height">56dp</dimen>
     <dimen name="list_top_app_bar_height">72dp</dimen>
     <dimen name="placeholder_illustration_size">88dp</dimen>
-    <dimen name="dashboard_app_icon_size">104dp</dimen>
     <dimen name="dashboard_primary_value_size">80sp</dimen>
     <dimen name="dashboard_primary_value_min_size">42sp</dimen>
     <dimen name="dashboard_metric_value_size">58sp</dimen>
-    <dimen name="dashboard_metric_value_min_size">32sp</dimen>
+    <dimen name="dashboard_metric_value_min_size">22sp</dimen>
     <dimen name="dashboard_status_size">18sp</dimen>
-    <dimen name="dashboard_label_size">16sp</dimen>
 </resources>

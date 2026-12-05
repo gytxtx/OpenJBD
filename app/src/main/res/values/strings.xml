@@ -12,6 +12,7 @@
     <string name="action_dashboard">Dashboard</string>
     <string name="action_refresh">Refresh</string>
     <string name="action_select_device">Select device</string>
+    <string name="action_switch_device">Switch device</string>
     <string name="action_grant_permission">Grant permission</string>
     <string name="action_open_app_settings">Open app settings</string>
     <string name="nav_overview">Overview</string>
@@ -19,7 +20,7 @@
     <string name="nav_settings">Settings</string>
 
     <string name="connect_placeholder_title">Connect a BMS</string>
-    <string name="connect_placeholder_subtitle">Tap the list button in the app bar to select a battery device.</string>
+    <string name="connect_placeholder_subtitle">Select a nearby Bluetooth battery to see its live status.</string>
     <string name="overview_title">Overview</string>
     <string name="parameters_title">Parameters</string>
     <string name="parameters_placeholder_title">No BMS data</string>
@@ -57,8 +58,9 @@
     <string name="parameters_group_electrical">Electrical</string>
     <string name="parameters_group_status">Status</string>
     <string name="state_of_charge">State of charge</string>
-    <string name="local_ble_note">SOC is reported by the BMS and may be inaccurate. Use voltage as a sanity check.</string>
+    <string name="local_ble_note">BMS estimate. Check against pack voltage.</string>
     <string name="metric_voltage">Voltage</string>
+    <string name="overview_electrical">Electrical readings</string>
     <string name="metric_current">Current</string>
     <string name="metric_power">Power</string>
     <string name="metric_capacity">Capacity</string>
@@ -74,15 +76,15 @@
     <string name="cell_max_voltage">Max voltage</string>
     <string name="cell_delta_voltage">Delta voltage</string>
     <string name="cell_average_voltage">Avg voltage</string>
-    <string name="empty_cells">Connect a BMS to read cell voltages.</string>
-    <string name="status_select_bms">Use the list button to select a BMS. No account, no cloud.</string>
+    <string name="empty_cells">Waiting for cell voltages from the BMS.</string>
+    <string name="status_select_bms">Use the Bluetooth button to select a BMS.</string>
     <string name="status_auto_connect_no_device">Auto-connect is on, but no previous BMS has been selected.</string>
     <string name="status_auto_connect_bluetooth_off">Auto-connect is on. Turn on Bluetooth to reconnect.</string>
     <string name="status_auto_connect_permission_required">Auto-connect is on. Bluetooth permission is required before reconnecting.</string>
     <string name="status_auto_connect_invalid_device">Auto-connect failed: saved device address is invalid.</string>
     <string name="status_connection_lost">Connection lost.</string>
     <string name="status_reconnecting">%1$s Reconnecting in %2$d seconds…</string>
-    <string name="status_reconnect_cancelled">Reconnect cancelled. Use the list button to connect again.</string>
+    <string name="status_reconnect_cancelled">Reconnect cancelled. Use the Bluetooth button to connect again.</string>
     <string name="reconnect_banner_title">Connection interrupted</string>
     <string name="status_connected_discovering">Connected. Discovering services…</string>
     <string name="status_service_discovery_start_failed">Could not start service discovery</string>
@@ -96,8 +98,6 @@
     <string name="status_jbd_service_not_found">JBD service not found</string>
     <string name="status_jbd_characteristics_not_found">JBD characteristics not found</string>
     <string name="status_parse_error">Parse error: %1$s</string>
-    <string name="temperature_mos_item">MOS %1$.1f%2$s</string>
-    <string name="temperature_probe_item">Temperature %1$d %2$.1f%3$s</string>
     <string name="label_charge">Charge</string>
     <string name="label_discharge">Discharge</string>
     <string name="label_on">on</string>
@@ -109,16 +109,14 @@
     <string name="format_value_current_2">%1$.2f A</string>
     <string name="format_value_power_1">%1$.1f W</string>
     <string name="format_value_capacity_2">%1$.2f Ah</string>
-    <string name="format_value_capacity_pair">%1$.2f / %2$.2f Ah</string>
-    <string name="format_mos_state">%1$s %2$s  /  %3$s %4$s</string>
     <string name="placeholder_percent" formatted="false">--%</string>
     <string name="placeholder_voltage">-- V</string>
     <string name="placeholder_current">-- A</string>
     <string name="placeholder_power">-- W</string>
     <string name="protection_none">No active protection</string>
+    <string name="protection_active">Protection active</string>
     <string name="balance_none">No cells balancing</string>
     <string name="balance_cells">Cells balancing: %1$s</string>
-    <string name="cell_balancing_suffix"> - BAL</string>
     <string name="protection_cell_over_voltage">Cell over-voltage</string>
     <string name="protection_cell_under_voltage">Cell under-voltage</string>
     <string name="protection_pack_over_voltage">Pack over-voltage</string>
@@ -132,9 +130,6 @@
     <string name="protection_short_circuit">Short-circuit protection</string>
     <string name="protection_ic_error">IC error</string>
     <string name="protection_software_lock_mos">Software lock MOS</string>
-    <string name="pack_stats">Cells %1$d  NTC %2$d\nFW %3$s</string>
-    <string name="estimate_charging">Charging, full in %1$s</string>
-    <string name="estimate_discharging">Discharging, empty in %1$s</string>
     <string name="estimate_duration_hours_minutes">%1$d h %2$d min</string>
     <string name="estimate_duration_zero">0 min</string>
     <string name="estimate_idle">Idle. No time estimate.</string>
@@ -156,7 +151,10 @@
     <string name="device_placeholder_permission_denied_subtitle">Allow Bluetooth permission to scan for nearby BMS devices.</string>
     <string name="status_scanning">Scanning…</string>
     <string name="status_scan_failed">Scan failed: %1$d</string>
-    <string name="status_found_devices">Found %1$d device(s), callbacks %2$d.</string>
+    <plurals name="status_found_devices">
+        <item quantity="one">Found %1$d device</item>
+        <item quantity="other">Found %1$d devices</item>
+    </plurals>
     <string name="status_ble_scanner_unavailable">BLE scanner unavailable</string>
     <string name="status_requesting_permissions">Requesting permissions…</string>
     <string name="status_ble_permission_denied">BLE permission denied.</string>
@@ -166,7 +164,6 @@
     <string name="status_location_off">Location service is off. Turn it on to scan for BLE devices.</string>
     <string name="device_type_battery">Battery</string>
     <string name="device_type_display">Display</string>
-    <string name="device_row_subtitle">%1$s  /  %2$s  /  RSSI %3$d</string>
     <string name="device_unnamed">Unnamed device</string>
     <string name="settings_title">Settings</string>
     <string name="settings_group_interface">Interface</string>
@@ -189,6 +186,7 @@
     <string name="setting_refresh_5s">Every 5 seconds</string>
     <string name="setting_refresh_10s">Every 10 seconds</string>
     <string name="setting_auto_connect">Auto-connect on launch</string>
+    <string name="setting_auto_connect_subtitle">Reconnect to the last device.</string>
     <string name="setting_auto_connect_on">On</string>
     <string name="setting_auto_connect_off">Off</string>
     <string name="setting_about">About</string>
@@ -207,6 +205,7 @@
     <string name="license_item_openjbd">OpenJBD</string>
     <string name="license_item_compose">Jetpack Compose</string>
     <string name="license_item_material_components">Material Components for Android</string>
+    <string name="license_item_material_symbols">Material Symbols</string>
     <string name="license_item_navigation">Jetpack Navigation Compose</string>
     <string name="license_item_lifecycle">AndroidX Lifecycle</string>
     <string name="license_item_hilt">Hilt (Dagger)</string>
@@ -215,7 +214,6 @@
     <string name="license_item_datastore">AndroidX DataStore</string>
     <string name="license_item_kotlinx_serialization">Kotlinx Serialization</string>
     <string name="license_item_fragment">AndroidX Fragment</string>
-    <string name="license_item_swiperefreshlayout">AndroidX SwipeRefreshLayout</string>
     <string name="license_detail_openjbd">OpenJBD is licensed under the MIT License.\n\nCopyright © 2026 KFACBT\n\nPermission is granted, free of charge, to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the software, provided that the copyright notice and permission notice are included in copies or substantial portions of the software.\n\nThe software is provided \"as is\", without warranty of any kind.</string>
     <string name="license_detail_compose">Jetpack Compose is part of AndroidX and is licensed under the Apache License 2.0.\n\nProject: https://developer.android.com/jetpack/compose\nLicense: https://www.apache.org/licenses/LICENSE-2.0</string>
     <string name="license_detail_material_components">Material Components for Android is licensed under the Apache License 2.0.\n\nProject: https://github.com/material-components/material-components-android\nLicense: https://www.apache.org/licenses/LICENSE-2.0</string>
@@ -227,9 +225,37 @@
     <string name="license_detail_datastore">AndroidX DataStore is part of AndroidX and is licensed under the Apache License 2.0.\n\nProject: https://developer.android.com/jetpack/androidx\nLicense: https://www.apache.org/licenses/LICENSE-2.0</string>
     <string name="license_detail_kotlinx_serialization">Kotlinx Serialization is licensed under the Apache License 2.0.\n\nProject: https://github.com/Kotlin/kotlinx.serialization\nLicense: https://www.apache.org/licenses/LICENSE-2.0</string>
     <string name="license_detail_fragment">AndroidX Fragment is part of AndroidX and is licensed under the Apache License 2.0.\n\nProject: https://developer.android.com/jetpack/androidx\nLicense: https://www.apache.org/licenses/LICENSE-2.0</string>
-    <string name="license_detail_swiperefreshlayout">AndroidX SwipeRefreshLayout is part of AndroidX and is licensed under the Apache License 2.0.\n\nProject: https://developer.android.com/jetpack/androidx\nLicense: https://www.apache.org/licenses/LICENSE-2.0</string>
     <string name="unit_celsius">°C</string>
     <string name="unit_fahrenheit">°F</string>
     <string name="dashboard_live">Live BMS data</string>
     <string name="dashboard_waiting_data">Waiting for BMS data</string>
+    <string name="connection_connected">Connected</string>
+    <string name="connection_connecting">Connecting</string>
+    <string name="connection_disconnected">Disconnected</string>
+    <string name="connection_issue">Connection issue</string>
+    <string name="charge_charging">Charging</string>
+    <string name="charge_discharging">Discharging</string>
+    <string name="charge_idle">Idle</string>
+    <string name="pack_cells">Cells</string>
+    <string name="pack_ntc">NTC</string>
+    <string name="pack_firmware">Firmware</string>
+    <string name="temperature_probe_label">Probe %1$d</string>
+    <string name="temperature_mos_probe_label">MOS (probe %1$d)</string>
+    <string name="temperature_value">%1$.1f%2$s</string>
+    <string name="temperature_delta">Temperature spread</string>
+    <string name="cell_badge_min">Lowest</string>
+    <string name="cell_badge_max">Highest</string>
+    <string name="cell_badge_balance">Balancing</string>
+    <string name="cell_badge_min_short">Min</string>
+    <string name="cell_badge_max_short">Max</string>
+    <string name="cell_badge_balance_short">Bal</string>
+    <string name="format_mos_badge">%1$s %2$s</string>
+    <string name="device_signal">RSSI %1$d dBm</string>
+    <string name="device_signal_value">%1$d dBm</string>
+    <string name="action_open_bluetooth_settings">Bluetooth settings</string>
+    <string name="action_open_location_settings">Location settings</string>
+    <string name="action_retry_scan">Scan again</string>
+    <string name="label_nominal_capacity">Total capacity</string>
+    <string name="estimate_time_to_full">Full in %1$s</string>
+    <string name="estimate_time_to_empty">Empty in %1$s</string>
 </resources>

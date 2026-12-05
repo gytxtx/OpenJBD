@@ -37,14 +37,13 @@ kotlin {
 dependencies {
     implementation(libs.androidx.fragment)
     implementation(libs.material)
-    implementation(libs.androidx.swiperefreshlayout)
 
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)
-    implementation(libs.compose.material)
+    implementation(libs.compose.material3)
     implementation(libs.activity.compose)
     implementation(libs.navigation.compose)
     implementation(libs.lifecycle.viewmodel.compose)
