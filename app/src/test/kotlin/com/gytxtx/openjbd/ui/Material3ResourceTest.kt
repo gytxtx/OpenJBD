@@ -85,9 +85,11 @@ class Material3ResourceTest {
             "dashboard_on_surface" to "dashboard_panel",
             "dashboard_on_surface_variant" to "dashboard_background",
             "dashboard_on_surface_variant" to "dashboard_panel",
+            "dashboard_on_surface_variant" to "dashboard_panel_high",
             "on_telemetry_container" to "telemetry_container",
             "on_telemetry_accent" to "telemetry_accent",
-            "dashboard_on_live_container" to "dashboard_live_container"
+            "dashboard_on_live_container" to "dashboard_live_container",
+            "dashboard_on_error_container" to "dashboard_error_container"
         )
         for ((foreground, background) in textPairs) {
             assertContrastAtLeast(colors, foreground, background, 4.5)

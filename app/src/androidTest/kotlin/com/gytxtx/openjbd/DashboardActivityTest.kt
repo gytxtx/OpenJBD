@@ -15,8 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import com.gytxtx.openjbd.data.BmsUiState
-import com.gytxtx.openjbd.protocol.JbdFrame
-import com.gytxtx.openjbd.protocol.JbdParser
+import com.gytxtx.openjbd.data.ConnectionState
+import com.gytxtx.openjbd.protocol.JbdCellVoltages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,23 +40,33 @@ class DashboardActivityTest {
         compose.onNodeWithText(waiting).assert(polite)
         compose.onNodeWithText(activity.getString(R.string.placeholder_percent)).assertExists()
 
-        // Basic-info response with 88% charge, 52.34 V, and -12.34 A.
-        val frame = JbdFrame.parse(byteArrayOf(
-            0xdd.toByte(), 0x03, 0x00, 0x17,
-            0x14, 0x72, 0xfb.toByte(), 0x2e, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 88, 3, 4, 0,
-            0xfd.toByte(), 0xdb.toByte(), 0x77
-        ))
-        val info = JbdParser.parseBasicInfo(frame)
+        val info = sampleBmsBasicInfo()
+        val cellVoltages = JbdCellVoltages(listOf(3.265f, 3.271f, 3.285f, 3.269f))
         compose.runOnIdle {
-            activity.repository.update(activity.repository.getSnapshot().withBasicInfo(info, null))
+            activity.repository.update(
+                BmsUiState.withConnectionState(
+                    ConnectionState.READING,
+                    true,
+                    "JBD-PACK",
+                    "A4:C1:38:00:11:22",
+                    null,
+                    info,
+                    cellVoltages
+                )
+            )
         }
 
         compose.onNodeWithText(activity.getString(R.string.dashboard_live)).assert(polite)
+        compose.onNodeWithText("JBD-PACK").assertIsDisplayed()
+        compose.onNodeWithText("A4:C1:38:00:11:22").assertIsDisplayed()
         assertMetricFits(activity.getString(R.string.format_value_percent, 88))
         assertMetricFits(activity.getString(R.string.format_value_voltage_2, 52.34))
         assertMetricFits(activity.getString(R.string.format_value_current_2, -12.34))
         assertMetricFits(activity.getString(R.string.format_value_power_1, -645.9))
+        compose.onNodeWithText(activity.getString(R.string.format_value_capacity_2, 10.0f)).assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.format_value_capacity_2, 20.0f)).assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.format_value_voltage_3, cellVoltages.delta)).assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.protection_none)).assertIsDisplayed()
 
         compose.runOnIdle {
             activity.repository.update(BmsUiState.disconnected(null, null, disconnected))
