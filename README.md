@@ -1,214 +1,179 @@
 # OpenJBD
 
-OpenJBD 是一个面向**嘉佰达** / **JBD** / **Jiabaida** / **小象电动** BMS 的本地 Android BLE 监控应用。它的目标很简单：打开 App，连接电池，查看关键状态。
+[English](README.en.md) | 简体中文
 
-这个项目不是原厂 App 的完整替代品，也不打算覆盖参数写入、校准、OTA、账号绑定等维护功能。OpenJBD 更偏向一个日常查看工具：轻量、直接、尽量少权限、尽量不打扰。
+OpenJBD 是一个面向**嘉佰达（JBD / Jiabaida / 小象电动）** BMS 的本地 Android BLE 监控应用。项目定位非常明确：打开应用、连接电池、快速查看关键状态——不要求账号、不接入云端、不上传数据，也不暴露高风险的参数修改入口。
 
-## 为什么做这个
+## 设计取舍
 
-原版“小象电动”App 功能很完整，但也因此比较重。原 App 包含登录/注册、设备绑定/解绑、Web 协议页、二维码扫描、网络接口、OTA、保护参数、均衡设置、温度设置、电压校准、容量设置等大量页面和流程。
+原版“小象电动”客户端功能全面，但同时也包含了账号体系、云端接口、设备绑定、扫码、固件 OTA 与大量参数校准/修改界面。OpenJBD 选择了一条更轻量的路线：
 
-OpenJBD 的取舍不同：
-
-- 不要求账号。
-- 不依赖云端。
-- 不上传电池数据。
-- 不提供高风险参数写入入口。
-- 使用 Android 原生 BLE API 直接读取 BMS 状态。
-- 用更现代的 Material 风格界面承载常用信息。
-
-## 当前功能
-
-- 扫描并连接 JBD / 嘉佰达 BLE BMS。
-- 显示实时总览：
-  - SOC
-  - 总电压
-  - 电流
-  - 功率
-  - 剩余容量 / 学习容量
-  - 循环次数
-  - MOS 状态
-  - 温度
-  - 保护状态
-  - 均衡状态
-- 显示单体电压列表，以及最高、最低、压差、平均电压。
-- 显示参数页：
-  - 蓝牙名称
-  - BLE 地址
-  - BMS 版本
-  - 生产日期
-  - 标称容量
-  - 剩余容量
-  - 学习容量
-  - 序列号
-  - 条码
-  - 电池型号
-  - 制造商
-  - BMS 型号
-  - 扩展参数字段
-- 横屏 Dashboard，大字号显示 SOC、电压、电流、功率，适合平板、车载屏或远距离查看。
-- 启动时自动连接上一次设备。
-- 连接意外断开后自动重连。
-- 支持浅色、深色、跟随系统主题。
-- 支持简体中文、英文、跟随系统语言。
-- 支持 Android 13+ 每应用语言设置。
-- 支持摄氏度 / 华氏度切换。
-- 支持状态刷新频率切换。
-- 开源许可证页面覆盖全部运行时依赖。
-
-## 与原版 App 的不同
-
-| 项目 | OpenJBD | 原版小象 / 嘉佰达 App |
+| 维度 | OpenJBD | 原版小象 / 嘉佰达 App |
 | --- | --- | --- |
-| 定位 | 本地 BLE 状态查看工具 | 完整厂商工具 |
-| 账号 | 无账号 | 包含登录、注册、找回密码 |
-| 云端 | 不依赖云端 | 包含网络接口和设备权限查询 |
-| 数据上传 | 不上传电池数据 | 原 App 包含网络、账号、绑定相关模块 |
-| 权限 | 只声明 BLE 扫描/连接及旧版扫描所需定位权限 | 声明网络、存储、相机、通知、安装包、前台服务等更多权限 |
-| 参数写入 | 不提供用户可操作的参数写入、校准、阈值修改 | 包含保护参数、均衡、温度、电流、电压校准等设置页 |
-| OTA | 不支持 | 包含 OTA 页面和固件资产 |
-| 扫码 | 不支持 | 包含二维码扫描 |
-| UI | Jetpack Compose Material 3，底部三页导航 | 页面多，维护功能入口多 |
-| 适用场景 | 日常快速查看电池状态 | 设备配置、维护、售后、升级 |
+| 产品定位 | 轻量本地 BLE 状态查看工具 | 完整厂商配置与维护工具 |
+| 账号与云端 | 无账号、无网络接口、不上传数据 | 包含登录注册、云端权限与设备绑定 |
+| 网络权限 | 不声明 `INTERNET` 权限 | 需要网络与相关后台权限 |
+| 参数写入与 OTA | 不提供用户可操作的阈值修改、校准与 OTA | 包含保护参数、均衡、校准与固件升级 |
+| 界面设计 | 100% Jetpack Compose Material 3 | 传统多页面维护流程 |
+| 适用场景 | 日常电池状态监控与车载/平板仪表盘 | 设备调试、售后维护与参数配置 |
 
-说明：OpenJBD 为读取部分厂商扩展信息，会发送读取相关协议命令，包括进入/退出读取扩展信息所需的模式命令；但它不提供修改保护阈值、校准参数、开关功能或 OTA 的用户入口。
+> [!NOTE]
+> 为读取序列号、制造商、电池型号等只读扩展信息，OpenJBD 会在连接后的首个轮询周期发送进入/退出扩展读取模式所需的协议命令；但应用不提供任何修改保护阈值、校准参数或开关 MOS 的用户入口。
+
+## 核心功能
+
+### 设备扫描与连接
+
+- 基于 JBD BLE Service UUID 过滤附近设备，单次扫描窗口 8 秒，支持下拉刷新。
+- 自动解析广播包特征，区分**电池**与**显示屏**设备，并显示 RSSI 信号强度条与 dBm 数值。
+- 针对权限拒绝、蓝牙关闭及 Android 6–11 定位服务关闭提供内联恢复按钮（重新请求权限或直达对应系统设置）。
+- 支持**启动时自动连接**上一次手动选择的设备；意外断线后按 5 秒起步、最高 30 秒的间隔自动重连，手动断开或点击取消重连会立即终止本轮重连。
+
+### 实时总览（Overview）
+
+- **电量主卡**：SOC 百分比与进度条、充放电/待机状态徽章、充满/放空时间估算、剩余容量与学习/标称容量对比。
+- **电气数据**：总电压、电流、实时功率、循环次数。
+- **BMS 状态**：充电/放电 MOS 开关状态、单体均衡摘要、13 项保护状态徽章。
+- **电池组与温度**：电芯串数、NTC 数量、固件版本、MOS 与各路温度探头网格、温差计算，支持摄氏度（℃）与华氏度（℉）实时切换。
+- **单体电压**：最低/最高/压差/平均电压汇总，以及逐节电芯电压与进度条（标出最高、最低与均衡状态）。
+
+### 只读参数（Parameters）
+
+按 **连接、电池信息、容量、电气参数、状态保护** 5 个分组展示 26 项只读参数，涵盖蓝牙名称、BLE 地址、BMS 版本、生产日期、BMS/电池型号、制造商、序列号、条形码、各类容量、充放电 MOS 状态、扩展标记、Alter 值、均衡电流及完整均衡/保护状态文本。
+
+### 横屏仪表盘（Dashboard）
+
+连接设备后可通过顶部栏进入全屏沉浸式横屏仪表盘：保持屏幕常亮、采用高对比度深色遥测配色与自适应大字号显示 SOC、总电压、电流与功率，适合车载屏、平板或远距离监视。
+
+### 个性化与本地化
+
+- **主题**：跟随系统 / 总是开启深色 / 总是关闭深色。
+- **语言**：跟随系统 / 简体中文 / English，并配置 `locales_config.xml` 支持 Android 13+ 系统级每应用语言设置。
+- **刷新频率**：1 秒 / 2 秒 / 5 秒 / 10 秒可调（默认 2 秒）。
+- **关于与许可证**：展示版本号、仓库链接以及所有运行时依赖的完整开源许可证原文。
 
 ## 权限与隐私
 
-OpenJBD 当前声明的权限：
+OpenJBD 在 [AndroidManifest.xml](app/src/main/AndroidManifest.xml) 中仅声明了 BLE 扫描与连接所必需的最小权限集合，并显式禁用了系统备份（`allowBackup="false"`）且**不声明 `INTERNET` 权限**：
 
-- Android 12+：
-  - `BLUETOOTH_SCAN`
+- **Android 12+（API 31 及以上）**：
+  - `BLUETOOTH_SCAN`（声明 `usesPermissionFlags="neverForLocation"`）
   - `BLUETOOTH_CONNECT`
-- Android 6-11：
-  - `BLUETOOTH`
-  - `BLUETOOTH_ADMIN`
-  - `ACCESS_COARSE_LOCATION`
-  - `ACCESS_FINE_LOCATION`
+- **Android 6–11（API 23–30，已设置 `maxSdkVersion="30"`）**：
+  - `BLUETOOTH`、`BLUETOOTH_ADMIN`
+  - `ACCESS_COARSE_LOCATION`、`ACCESS_FINE_LOCATION`（仅用于满足旧版 Android 系统 BLE 扫描要求，应用不读取、保存或上传位置信息）
 
-旧版 Android 的 BLE 扫描机制可能要求定位权限和定位服务开启。OpenJBD 只把这些权限用于扫描附近 BLE 设备，不读取、不保存、不上传位置。
+## 使用指南
 
-当前 App 不声明 `INTERNET` 权限。
+1. 打开 OpenJBD，在“总览”页点击**选择设备**（或顶部栏蓝牙图标）。
+2. 在设备列表中选择目标 BMS，等待建立连接与服务发现。
+3. 在**总览**页查看实时电量、电气参数、温度与逐节单体电压；切换到**参数**页查看只读扩展参数。
+4. 已连接状态下，可在总览页顶部栏点击全屏图标进入**横屏仪表盘**，或点击断开图标主动断开连接。
+5. 如需在启动时自动恢复上次连接的电池，可在**设置**页开启“启动时自动连接”。
 
-## 使用方法
+## 架构与文档
 
-1. 打开 OpenJBD。
-2. 在总览点击“选择设备”，或使用顶部栏左侧的蓝牙按钮。
-3. 在设备列表中选择 BMS。
-4. 回到“总览”页面查看实时状态。
-5. 切换到底部“参数”页面查看只读参数。
-6. 连接后可点击顶部栏右侧 Dashboard 图标进入横屏大字模式。
-7. 点击顶部栏右侧断开按钮可主动断开连接。
+- **开发语言与工具链**：100% Kotlin（`2.3.21`）、AGP `9.0.1`、Gradle `9.1.0`（Kotlin DSL + Version Catalog）、JDK `17`。
+- **界面与导航**：Jetpack Compose Material 3（Compose BOM `2026.06.00`）+ Navigation Compose `2.9.8`，宽屏设备（宽度 `>= 600dp` 且高度 `>= 280dp`）自动切换为侧边 `NavigationRail`。
+- **图标资源**：使用本地 [Material Symbols Rounded](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web) 矢量图标（24 dp 基准，主导航选中态实心、未选中态线框）。
+- **依赖注入与状态流**：Hilt `2.60.1`（KSP）管理单例依赖；`BmsConnectionManager` 负责 BLE GATT 队列调度并将状态写入 `BmsRepository` 的 `StateFlow<BmsUiState>`，界面通过 `collectAsStateWithLifecycle()` 响应更新。
 
-开启“启动时自动连接”后，App 会记住最近一次手动选择的 BMS。再次打开 App 时会尝试连接该设备；连接后如果 BLE 意外断开，会从 5 秒开始自动重连，重试间隔最多增加到 30 秒。手动断开连接会停止本轮自动重连。
+更多技术细节请查阅项目文档：
 
-## 本地化
-
-OpenJBD 支持：
-
-- 简体中文
-- English
-- 跟随系统
-
-Android 13 及以上系统也可以在系统设置的“应用语言”中单独指定 OpenJBD 的语言。App 内语言设置如果选择“跟随系统”，会尊重系统语言或系统的每应用语言选择；如果在 App 内手动指定中文或英文，则以 App 内设置为准。
-
-## 构建
-
-环境：
-
-- Android Gradle Plugin 9.0.1
-- Kotlin 2.3.21
-- Gradle 9.1.0 (Kotlin DSL + version catalog)
-- `compileSdk 36`
-- `minSdk 23`
-- `targetSdk 36`
-- Hilt 2.60.1 (KSP)
-- Jetpack Compose Material 3（全部应用页面）
-- Material Components 1.10.0
-
-构建 debug APK：
-
-```powershell
-.\gradlew.bat assembleDebug
-```
-
-输出位置：
-
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
-
-安装到已连接设备：
-
-```powershell
-.\gradlew.bat installDebug
-```
-
-仓库也提供本地部署脚本：
-
-```powershell
-.\deploy-debug.ps1
-```
-
-GitHub Actions workflow 位于：
-
-```text
-.github/workflows/android-debug.yml
-```
+- [文档目录](docs/README.md)
+- [应用架构文档](docs/architecture.md)
+- [JBD BLE 协议说明](docs/protocol.md)
+- [开发者 / AI 协作指南](AGENTS.md)
 
 ## 项目结构
 
 ```text
-app/src/main/kotlin/com/gytxtx/openjbd/
-  MainActivity.kt                 主界面宿主与设备、设置操作
-  MainScreen.kt                   顶部栏与 Navigation Compose 底部导航
-  OverviewScreen.kt               实时总览 (Compose)
-  ParametersScreen.kt             只读参数页 (Compose)
-  SettingsScreen.kt               设置页 (Compose)
-  DeviceListActivity.kt           BLE 扫描、权限和设备选择结果
-  DeviceListScreen.kt             设备列表与下拉刷新 (Compose)
-  DashboardActivity.kt            横屏大字 Dashboard (Kotlin)
-  AboutActivity.kt                关于页面宿主与项目链接
-  AboutScreen.kt                  关于页面 (Compose)
-  LicensesActivity.kt             开源许可证页面宿主
-  LicensesScreen.kt               许可证列表与详情弹窗 (Compose)
-  BmsConnectionManager.kt         BLE 连接、通知、轮询与自动重连 (Kotlin)
-  AppSettings.kt                  设置存储 (Kotlin)
-  SystemBars.kt                   系统栏工具 (Kotlin)
-  Ext.kt                          扩展函数 (Kotlin)
-  OpenJbdApplication.kt           Application (Kotlin, Hilt)
-  data/
-    BmsRepository.kt              BMS 状态仓库 (StateFlow + Hilt)
-  protocol/                       JBD 帧封装与解析 (Kotlin)
-  ble/
-    BleConstants.kt               BLE UUID 常量 (Kotlin)
+app/src/
+  main/kotlin/com/gytxtx/openjbd/
+    OpenJbdApplication.kt          Hilt Application 入口
+    MainActivity.kt                主界面宿主、权限结果与设置动作处理
+    MainScreen.kt                  顶部栏、自适应 NavigationBar / NavigationRail 与 NavHost
+    OverviewScreen.kt              实时总览页面 (Compose)
+    ParametersScreen.kt            26 项分组只读参数页 (Compose)
+    SettingsScreen.kt              设置页与选项弹窗 (Compose)
+    DeviceListActivity.kt          BLE 扫描、权限恢复与设备类型识别
+    DeviceListScreen.kt            设备列表与下拉刷新界面 (Compose)
+    DashboardActivity.kt           横屏常亮全屏仪表盘宿主
+    DashboardScreen.kt             自适应大字遥测仪表盘 (Compose)
+    AboutActivity.kt               关于页面宿主
+    AboutScreen.kt                 关于页面 (Compose)
+    LicensesActivity.kt            开源许可证页面宿主
+    LicensesScreen.kt              许可证列表与原文弹窗 (Compose)
+    OpenJbdTheme.kt                Material 3 主题、排版、圆角与动效规格
+    ComposePageContent.kt          共享页面排版与卡片/徽章组件
+    BmsConnectionManager.kt        BLE GATT 生命周期、命令队列、轮询与自动重连
+    AppSettings.kt                 SharedPreferences 配置存储与本地化上下文
+    SystemBars.kt                  Dashboard 全屏沉浸式系统栏控制
+    Ext.kt                         均衡与保护状态文案格式化扩展
+    data/
+      BmsRepository.kt             BmsUiState、ConnectionState 与 StateFlow 仓库
+    ble/
+      BleConstants.kt              JBD BLE Service / Characteristic / CCCD UUID
+    protocol/
+      JbdCommands.kt               JBD 请求帧构造与校验和计算
+      JbdFrame.kt                  JBD 响应帧解析与校验
+      JbdFrameAssembler.kt         BLE 通知字节流重组器
+      JbdParser.kt                 基础信息、单体电压与扩展参数解码
+      JbdBasicInfo.kt              基础遥测数据模型
+      JbdCellVoltages.kt           单体电压及统计汇总模型
+      JbdDeviceInfo.kt             厂商与设备扩展信息模型
+      JbdParseException.kt         协议解析异常
+  test/kotlin/com/gytxtx/openjbd/
+    PermissionRecoveryTest.kt      权限恢复逻辑单元测试
+    protocol/                      协议帧解析、重组与命令校验单元测试
+    ui/Material3ResourceTest.kt    WCAG 对比度、主题角色与中英文字符串一致性测试
+  androidTest/kotlin/com/gytxtx/openjbd/
+    *Test.kt                       基于 compose-ui-test-junit4 的界面回归测试
+tests/
+  deploy-debug.Tests.ps1           本地部署脚本回归检查
 ```
 
-## 架构
+## 构建与测试
 
-- **语言**: 全部 Kotlin
-- **DI**: Hilt (`@Singleton`, `@HiltViewModel`, `@Inject constructor`)
-- **状态管理**: `BmsRepository` 暴露 `StateFlow<BmsUiState>`，替换旧的 `BmsStateStore` singleton
-- **连接状态**: 18 种状态，由 `ConnectionState` 枚举定义
-- **UI**: 全部应用页面使用 Jetpack Compose Material 3，三个主标签由 Navigation Compose 管理
-- **图标**: [Material Symbols Rounded](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web) 本地矢量资源。页面图标以 24 dp 为基准，导航未选中时用线框，选中时用实心。
-- **测试**: JUnit 4 + kotlinx-coroutines-test
+### 环境要求
+
+- JDK 17
+- Android SDK：`compileSdk 36`、`targetSdk 36`、`minSdk 23`
+
+### 常用命令（Windows PowerShell）
+
+```powershell
+# 构建 Debug APK（输出至 app/build/outputs/apk/debug/app-debug.apk）
+.\gradlew.bat assembleDebug
+
+# 构建并安装到已连接设备
+.\gradlew.bat installDebug
+
+# 离线模式构建并部署到设备
+.\deploy-debug.ps1
+
+# 运行 JVM 单元测试（JUnit 4 + kotlinx-coroutines-test）
+.\gradlew.bat testDebugUnitTest
+
+# 在已连接设备或模拟器上运行 Compose UI 测试
+.\gradlew.bat connectedDebugAndroidTest
+```
+
+GitHub Actions 持续集成配置位于 [.github/workflows/android-debug.yml](.github/workflows/android-debug.yml)，会在推送或 PR 到 `main` 分支时自动执行 `testDebugUnitTest` 与 `assembleDebug` 并上传 Debug APK 产物。
 
 ## 当前限制
 
-- 不支持写入 BMS 参数。
-- 不支持 OTA。
-- 不支持二维码扫描和设备绑定。
-- 不支持账号、云端设备列表或远程查看。
-- 不支持历史数据曲线和数据导出。
-- BLE 协议兼容性主要围绕已测试的 JBD / 嘉佰达设备；其他兼容 BMS 可能需要调整 UUID、命令或解析逻辑。
-- 自动重连依赖 Android BLE 栈回调；如果系统关闭蓝牙、权限被撤销或设备深度休眠，需要恢复环境后再连接。
+- 不支持写入或修改 BMS 保护参数、均衡阈值与校准数据。
+- 不支持固件 OTA、二维码扫描、设备绑定或账号/云端同步。
+- 不支持历史数据曲线记录与导出。
+- 协议兼容性主要围绕已测试的 JBD / 嘉佰达 BLE 模块；其他厂商或定制固件可能需要调整 UUID、指令偏移或解析规则。
+- 自动重连依赖系统蓝牙栈回调；若系统关闭蓝牙、权限被回收或 BMS 处于深度休眠状态，需恢复条件或唤醒 BMS 后再行连接。
 
-## 参考
+## 参考资料
 
-- 原版“小象电动”APK 与反编译参考工程。
+- 原版“小象电动”APK 协议行为参考
 - JBD BMS 通信协议资料：<https://shishir-dey.github.io/open_battery/>
 
-## 协议
+## 开源协议
 
-MIT
+本项目基于 [MIT License](LICENSE) 开源。
