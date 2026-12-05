@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.VisibleForTesting
 import com.gytxtx.openjbd.ble.BleConstants
 import com.gytxtx.openjbd.data.BmsRepository
 import com.gytxtx.openjbd.data.BmsUiState
@@ -54,7 +55,9 @@ class BmsConnectionManager @Inject constructor(
     private var autoReconnectAddress: String? = null
     private var autoReconnectName: String? = null
     private var reconnectAttempts = 0
-    private var refreshIntervalMs = 2000L
+    @get:VisibleForTesting
+    internal var refreshIntervalMs = 2000L
+        private set
     private var extendedInfoRequested = false
 
     private val pollRunnable = Runnable {
@@ -160,7 +163,9 @@ class BmsConnectionManager @Inject constructor(
     fun connectedDeviceName(): String? = connectedDeviceName
 
     fun setRefreshInterval(intervalMs: Long) {
-        refreshIntervalMs = maxOf(1000L, intervalMs)
+        val interval = maxOf(1000L, intervalMs)
+        if (refreshIntervalMs == interval) return
+        refreshIntervalMs = interval
         if (connected) { handler.removeCallbacks(pollRunnable); handler.post(pollRunnable) }
     }
 

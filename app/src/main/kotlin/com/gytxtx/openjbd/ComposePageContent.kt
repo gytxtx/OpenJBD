@@ -6,13 +6,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -40,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,8 +65,73 @@ private val displaySeparators = Regex("[\u00b7\u0387\u2022\u2027\u2219\u22c5\u30
 
 internal fun String.displayText(): String = replace(displaySeparators, " ")
 
-internal fun Modifier.pageWidth(maxWidth: Dp = 720.dp): Modifier =
-    wrapContentWidth().widthIn(max = maxWidth).fillMaxWidth()
+/** Content column for a container of [width]: tablets split the page into panels. */
+internal fun contentColumns(width: Dp): Int = when {
+    width >= 1180.dp -> 3
+    width >= 840.dp -> 2
+    else -> 1
+}
+
+/** Readable page measure for a container of [width]; the cap never exceeds what is available. */
+internal fun pageMeasure(width: Dp): Dp = when {
+    width >= 1180.dp -> 1180.dp
+    width >= 840.dp -> 900.dp
+    else -> width.coerceAtMost(720.dp)
+}
+
+/** Column count for cards that hold [minimum] per column inside a [width] container. */
+internal fun columnsFor(width: Dp, count: Int, minimum: Dp): Int =
+    (count downTo 1).firstOrNull { width >= minimum * it } ?: 1
+
+internal fun Modifier.pageWidth(maxWidth: Dp? = 720.dp): Modifier =
+    wrapContentWidth().then(if (maxWidth == null) Modifier else Modifier.widthIn(max = maxWidth)).fillMaxWidth()
+
+/** Pages wide enough to keep a side anchor rail without starving the content column. */
+internal fun sideRailUsable(width: Dp): Boolean = width >= 1000.dp
+
+/** Viewport-aware variant of [pageWidth] for pages that have no constraints of their own. */
+@Composable
+internal fun Modifier.viewportPageWidth(): Modifier =
+    pageWidth(pageMeasure(LocalConfiguration.current.screenWidthDp.dp))
+
+/** Distributes sections across [columns] so each column receives a contiguous, balanced run. */
+internal fun <T> distributeSections(sections: List<T>, columns: Int): List<List<T>> {
+    if (columns <= 1) return listOf(sections)
+    val runs = minOf(columns, sections.size)
+    val base = sections.size / runs
+    val wider = sections.size % runs
+    var from = 0
+    return (0 until runs).map { index ->
+        val size = base + if (index < wider) 1 else 0
+        sections.subList(from, from + size).also { from += size }
+    }
+}
+
+/** Single scrolling row of equal-width panels, or one stacked column when [columns] is 1. */
+@Composable
+internal fun ResponsivePanels(
+    columns: Int,
+    modifier: Modifier = Modifier,
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(12.dp),
+    panels: List<@Composable () -> Unit>
+) {
+    if (columns <= 1) {
+        Column(modifier.fillMaxWidth().wrapContentHeight(), verticalArrangement = verticalArrangement) {
+            panels.forEach { it() }
+        }
+        return
+    }
+    // No intrinsic height here: panels hold BoxWithConstraints, which cannot answer intrinsic queries.
+    Row(modifier.fillMaxWidth(), horizontalArrangement = horizontalArrangement) {
+        repeat(columns) { index ->
+            Column(
+                Modifier.weight(1f).wrapContentHeight(),
+                verticalArrangement = verticalArrangement
+            ) { panels.getOrNull(index)?.invoke() }
+        }
+    }
+}
 
 @Composable
 internal fun EmptyPageContent(
@@ -121,9 +191,10 @@ internal fun PageAppBar(
 }
 
 @Composable
-internal fun AppBarAction(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
+internal fun AppBarAction(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit, enabled: Boolean = true) {
     IconButton(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier.size(dimensionResource(R.dimen.touch_target_min))
     ) {
         Icon(painterResource(icon), contentDescription = stringResource(label))
@@ -147,27 +218,36 @@ internal fun ListSectionHeading(
 @Composable
 internal fun ReadoutRow(
     label: String,
-    value: String
+    value: String,
+    stacked: Boolean
 ) {
-    Row(
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {}
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {
-        Text(
-            label,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            value.displayText(),
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium.tabular,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.End
-        )
+        val singleColumn = stacked || '\n' in value || maxWidth < 248.dp * fontScale
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (singleColumn) 1 else 2,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                label,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                value.displayText(),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium.tabular,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = if (singleColumn) TextAlign.Start else TextAlign.End
+            )
+        }
     }
 }
 

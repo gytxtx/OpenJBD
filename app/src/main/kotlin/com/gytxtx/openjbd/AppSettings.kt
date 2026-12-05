@@ -14,6 +14,7 @@ internal object AppSettings {
     const val PREF_LANGUAGE = "language"
     const val PREF_TEMP_UNIT = "temp_unit"
     const val PREF_REFRESH_INTERVAL_MS = "refresh_interval_ms"
+    const val PREF_CELL_VIEW = "cell_view"
     const val PREF_AUTO_CONNECT = "auto_connect"
     const val PREF_LAST_DEVICE_ADDRESS = "last_device_address"
     const val PREF_LAST_DEVICE_NAME = "last_device_name"
@@ -30,6 +31,8 @@ internal object AppSettings {
     const val VALUE_REFRESH_2S = "2000"
     const val VALUE_REFRESH_5S = "5000"
     const val VALUE_REFRESH_10S = "10000"
+    const val VALUE_CELL_LIST = "list"
+    const val VALUE_CELL_GRID = "grid"
     private const val DEFAULT_REFRESH_INTERVAL_MS = 2000L
 
     @JvmStatic
@@ -74,6 +77,12 @@ internal object AppSettings {
     @JvmStatic
     fun refreshIntervalValue(context: Context): String =
         refreshIntervalMs(context).toString()
+
+    @JvmStatic
+    fun cellViewValue(context: Context): String {
+        val value = prefs(context).getString(PREF_CELL_VIEW, VALUE_CELL_LIST) ?: VALUE_CELL_LIST
+        return if (VALUE_CELL_GRID == value) VALUE_CELL_GRID else VALUE_CELL_LIST
+    }
 
     @JvmStatic
     fun setRefreshIntervalMs(context: Context, value: Long) {

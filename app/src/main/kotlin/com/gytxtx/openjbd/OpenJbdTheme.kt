@@ -120,14 +120,16 @@ internal fun DashboardTheme(content: @Composable () -> Unit) {
             onSurface = colorResource(R.color.dashboard_on_surface),
             onSurfaceVariant = colorResource(R.color.dashboard_on_surface_variant),
             surfaceContainer = colorResource(R.color.dashboard_panel),
-            surfaceContainerHigh = colorResource(R.color.dashboard_panel),
+            surfaceContainerHigh = colorResource(R.color.dashboard_panel_high),
             outline = colorResource(R.color.dashboard_outline),
             primary = colorResource(R.color.telemetry_accent),
             onPrimary = colorResource(R.color.on_telemetry_accent),
             primaryContainer = colorResource(R.color.telemetry_container),
             onPrimaryContainer = colorResource(R.color.on_telemetry_container),
             tertiaryContainer = colorResource(R.color.dashboard_live_container),
-            onTertiaryContainer = colorResource(R.color.dashboard_on_live_container)
+            onTertiaryContainer = colorResource(R.color.dashboard_on_live_container),
+            errorContainer = colorResource(R.color.dashboard_error_container),
+            onErrorContainer = colorResource(R.color.dashboard_on_error_container)
         ),
         content
     )

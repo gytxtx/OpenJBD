@@ -6,7 +6,9 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -25,21 +28,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal data class DiscoveredDevice(
@@ -63,8 +70,9 @@ internal data class DeviceListPlaceholder(
 
 internal data class DeviceListUiState(
     val placeholder: DeviceListPlaceholder,
-    val status: String = "",
     val refreshing: Boolean = false,
+    val requestingPermissions: Boolean = false,
+    val scanFailure: String? = null,
     val devices: List<DiscoveredDevice> = emptyList()
 )
 
@@ -76,33 +84,26 @@ internal fun DeviceListScreen(
     onRecoverPermission: (PermissionRecovery) -> Unit,
     onOpenSystemSettings: (String) -> Unit,
     onSelect: (DiscoveredDevice) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    lastSelectedAddress: String? = null
 ) {
     val pullState = rememberPullToRefreshState()
+    val canRefresh = !state.refreshing && !state.requestingPermissions
+    val (batteries, displays) = remember(state.devices) { state.devices.partition { !it.isDisplay } }
+    val deviceCount = state.devices.size
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             PageAppBar(
                 R.string.toolbar_devices_title,
                 navigationIcon = { AppBarAction(R.drawable.ic_arrow_back_24, R.string.action_back, onBack) },
-                actions = { AppBarAction(R.drawable.ic_refresh_24, R.string.action_refresh, onRefresh) }
+                actions = { AppBarAction(R.drawable.ic_refresh_24, R.string.action_refresh, onRefresh, enabled = canRefresh) }
             )
         }
     ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = state.refreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).pageWidth(),
-            state = pullState,
-            indicator = {
-                if (!state.refreshing) {
-                    PullToRefreshDefaults.Indicator(
-                        state = pullState,
-                        isRefreshing = false,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(end = PageGutter)
-                    )
-                }
-            }
+        Box(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).viewportPageWidth()
+                .pullToRefresh(isRefreshing = state.refreshing, state = pullState, enabled = canRefresh, onRefresh = onRefresh)
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -111,34 +112,56 @@ internal fun DeviceListScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(SegmentGap)
             ) {
-                if (state.status.isNotEmpty()) {
-                    item("status") {
-                        ScanStatus(
-                            state.status,
-                            state.refreshing,
-                            Modifier.padding(bottom = 9.dp)
+                when {
+                    state.requestingPermissions -> item("status") {
+                        ScanStatus(stringResource(R.string.status_requesting_permissions), busy = true)
+                    }
+                    state.refreshing -> item("status") {
+                        val detail = if (deviceCount == 0) stringResource(state.placeholder.subtitle)
+                            else pluralStringResource(R.plurals.status_found_devices, deviceCount, deviceCount)
+                        ScanStatus(stringResource(R.string.status_scanning), busy = true, detail = detail)
+                    }
+                    deviceCount > 0 -> item("status") {
+                        val found = pluralStringResource(R.plurals.status_found_devices, deviceCount, deviceCount)
+                        ScanStatus(state.scanFailure ?: found, detail = found.takeIf { state.scanFailure != null })
+                    }
+                    else -> item("placeholder") {
+                        DevicePlaceholderCard(
+                            state.placeholder, state.scanFailure, onRecoverPermission, onOpenSystemSettings, onRefresh
                         )
                     }
                 }
-                if (state.devices.isEmpty()) {
-                    item("placeholder") {
-                        DevicePlaceholderCard(state.placeholder, onRecoverPermission, onOpenSystemSettings, onRefresh)
-                    }
-                } else {
-                    itemsIndexed(state.devices, key = { _, device -> device.address }) { index, device ->
-                        SegmentSurface(
-                            index, state.devices.size,
-                            Modifier.animateItem(
-                                fadeInSpec = OpenJbdMotion.fadeIn,
-                                placementSpec = OpenJbdMotion.placement,
-                                fadeOutSpec = null
-                            )
-                        ) {
-                            DeviceRow(device, onSelect = { onSelect(device) })
-                        }
-                    }
-                }
+                deviceGroup(R.string.device_type_battery, batteries, lastSelectedAddress, onSelect)
+                deviceGroup(R.string.device_type_display, displays, lastSelectedAddress, onSelect)
             }
+            if (canRefresh) {
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = false,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = PageGutter)
+                )
+            }
+        }
+    }
+}
+
+private fun LazyListScope.deviceGroup(
+    @StringRes title: Int,
+    devices: List<DiscoveredDevice>,
+    lastSelectedAddress: String?,
+    onSelect: (DiscoveredDevice) -> Unit
+) {
+    if (devices.isEmpty()) return
+    item(title) {
+        ListSectionHeading(title, Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
+    }
+    itemsIndexed(devices, key = { _, device -> device.address }) { index, device ->
+        SegmentSurface(index, devices.size, Modifier.animateItem(
+            fadeInSpec = OpenJbdMotion.fadeIn,
+            placementSpec = OpenJbdMotion.placement,
+            fadeOutSpec = null
+        )) {
+            DeviceRow(device, device.address.equals(lastSelectedAddress, ignoreCase = true)) { onSelect(device) }
         }
     }
 }
@@ -146,6 +169,7 @@ internal fun DeviceListScreen(
 @Composable
 private fun DevicePlaceholderCard(
     placeholder: DeviceListPlaceholder,
+    scanFailure: String?,
     onRecoverPermission: (PermissionRecovery) -> Unit,
     onOpenSystemSettings: (String) -> Unit,
     onRefresh: () -> Unit
@@ -156,7 +180,12 @@ private fun DevicePlaceholderCard(
             placeholder.icon to BadgeTone.Alert
         else -> placeholder.icon to BadgeTone.Neutral
     }
-    EmptyPageContent(icon, placeholder.title, placeholder.subtitle, tone = tone) {
+    EmptyPageContent(
+        icon, placeholder.title, placeholder.subtitle,
+        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        tone = tone
+    ) {
+        scanFailure?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         val recovery = placeholder.recovery
         when {
             recovery != null -> RecoveryButton(recovery.label) { onRecoverPermission(recovery) }
@@ -183,11 +212,11 @@ private fun RecoveryButton(@StringRes label: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ScanStatus(status: String, refreshing: Boolean, modifier: Modifier = Modifier) {
+private fun ScanStatus(status: String, busy: Boolean = false, detail: String? = null) {
     val colors = MaterialTheme.colorScheme
-    val (container, foreground) = if (refreshing) BadgeTone.Accent.colors() else BadgeTone.Neutral.colors()
+    val (container, foreground) = if (busy) BadgeTone.Accent.colors() else BadgeTone.Neutral.colors()
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow
     ) {
@@ -196,7 +225,7 @@ private fun ScanStatus(status: String, refreshing: Boolean, modifier: Modifier =
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (refreshing) {
+            if (busy) {
                 Surface(shape = CircleShape, color = container, contentColor = foreground) {
                     CircularProgressIndicator(
                         modifier = Modifier.padding(9.dp).size(18.dp).clearAndSetSemantics {},
@@ -207,13 +236,18 @@ private fun ScanStatus(status: String, refreshing: Boolean, modifier: Modifier =
             } else {
                 IconTile(R.drawable.ic_bluetooth_24, Modifier.size(36.dp), container, foreground, CircleShape, 18.dp)
             }
-            LiveStatus(status)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LiveStatus(status)
+                detail?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun DeviceRow(device: DiscoveredDevice, onSelect: () -> Unit) {
+private fun DeviceRow(device: DiscoveredDevice, lastSelected: Boolean, onSelect: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val type = if (device.isDisplay) R.string.device_type_display else R.string.device_type_battery
     val icon = if (device.isDisplay) R.drawable.ic_monitor_24 else R.drawable.ic_battery_4_bar_24
@@ -227,33 +261,30 @@ private fun DeviceRow(device: DiscoveredDevice, onSelect: () -> Unit) {
     ) {
         IconTile(icon, Modifier.size(34.dp), container, foreground, CircleShape, 20.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     device.name.displayText(),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium.tabular,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.titleMedium.tabular
                 )
-                StatusBadge(stringResource(type), tone, compact = true)
+                StatusBadge(stringResource(type), tone)
+                if (lastSelected) StatusBadge(stringResource(R.string.device_last_selected))
             }
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 val metadata = MaterialTheme.typography.labelMedium.tabular
                 Text(
                     device.address.displayText(),
-                    modifier = Modifier.weight(1f),
                     style = metadata,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = colors.onSurfaceVariant
                 )
                 val signalLabel = stringResource(R.string.device_signal, device.rssi)
                 Row(
@@ -265,8 +296,7 @@ private fun DeviceRow(device: DiscoveredDevice, onSelect: () -> Unit) {
                     Text(
                         stringResource(R.string.device_signal_value, device.rssi),
                         style = metadata,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1
+                        color = colors.onSurfaceVariant
                     )
                 }
             }

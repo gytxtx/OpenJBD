@@ -3,6 +3,8 @@ package com.gytxtx.openjbd
 import android.content.Context
 import android.widget.TextView
 import com.gytxtx.openjbd.protocol.JbdBasicInfo
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 fun Context.dp(value: Int): Int = Math.round(value * resources.displayMetrics.density)
 
@@ -26,10 +28,16 @@ fun Context.balanceSummary(info: JbdBasicInfo): String {
     else getString(R.string.balance_cells, builder.toString())
 }
 
-fun Context.protectionSummary(info: JbdBasicInfo): String =
-    activeProtectionLabels(info).joinToString("\n").ifEmpty {
-        getString(if (info.protectionState == 0) R.string.protection_none else R.string.protection_active)
+fun Context.protectionSummary(info: JbdBasicInfo): String {
+    val reasons = activeProtectionLabels(info)
+    if (reasons.isEmpty()) {
+        return getString(if (info.protectionState == 0) R.string.protection_none else R.string.protection_active)
     }
+    val details = if (reasons.size < info.protectionState.countOneBits()) {
+        reasons + getString(R.string.protection_additional_unknown)
+    } else reasons
+    return details.joinToString("\n")
+}
 
 internal fun Context.activeProtectionLabels(info: JbdBasicInfo): List<String> {
     val labels = intArrayOf(
@@ -50,4 +58,19 @@ internal fun Context.activeProtectionLabels(info: JbdBasicInfo): List<String> {
     return labels.indices.mapNotNull { index ->
         if (info.protectionStates.getOrNull(index) == true) getString(labels[index]) else null
     }
+}
+
+internal fun Context.chargeEstimateOrNull(info: JbdBasicInfo): String? {
+    val current = abs(info.current)
+    if (current < 0.05f) return null
+    val charging = info.current >= 0f
+    val capacity = if (charging) maxOf(0f, info.learnedOrNominalAh - info.remainingAh) else info.remainingAh
+    val hours = capacity / current
+    val duration = if (!hours.isFinite() || hours <= 0f) {
+        getString(R.string.estimate_duration_zero)
+    } else {
+        val minutes = (hours * 60f).roundToInt()
+        getString(R.string.estimate_duration_hours_minutes, minutes / 60, minutes % 60)
+    }
+    return getString(if (charging) R.string.estimate_time_to_full else R.string.estimate_time_to_empty, duration)
 }

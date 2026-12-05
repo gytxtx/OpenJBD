@@ -44,4 +44,7 @@
     <color name="dashboard_on_surface_variant">#C1CBE0</color>
     <color name="dashboard_live_container">#164940</color>
     <color name="dashboard_on_live_container">#B6F3E3</color>
+    <color name="dashboard_panel_high">#2B374B</color>
+    <color name="dashboard_error_container">#691B1E</color>
+    <color name="dashboard_on_error_container">#FFDAD6</color>
 </resources>

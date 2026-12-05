@@ -20,7 +20,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.DrawableRes
@@ -44,6 +43,11 @@ class DeviceListActivity : AppCompatActivity() {
         @JvmStatic
         fun shouldOpenAppSettings(canShowAnyPermissionRationale: Boolean): Boolean =
             !canShowAnyPermissionRationale
+
+        @JvmStatic
+        internal fun selectionIntent(device: DiscoveredDevice): Intent = Intent()
+            .putExtra(EXTRA_DEVICE_ADDRESS, device.address)
+            .putExtra(EXTRA_DEVICE_NAME, device.name)
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -74,7 +78,7 @@ class DeviceListActivity : AppCompatActivity() {
             handler.removeCallbacks(stopScanRunnable)
             uiState = uiState.copy(
                 refreshing = false,
-                status = getString(R.string.status_scan_failed, errorCode),
+                scanFailure = getString(R.string.status_scan_failed, errorCode),
                 placeholder = DeviceListPlaceholder(
                     R.string.device_placeholder_scanner_unavailable_title,
                     R.string.device_placeholder_scanner_unavailable_subtitle
@@ -93,6 +97,7 @@ class DeviceListActivity : AppCompatActivity() {
         val manager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         adapter = manager?.adapter
         scanner = adapter?.bluetoothLeScanner
+        val lastSelectedAddress = AppSettings.prefs(this).getString(AppSettings.PREF_LAST_DEVICE_ADDRESS, null)
         enableEdgeToEdge()
         setContent {
             OpenJbdTheme {
@@ -102,7 +107,8 @@ class DeviceListActivity : AppCompatActivity() {
                     onRecoverPermission = ::recoverBlePermission,
                     onOpenSystemSettings = { action -> startActivity(Intent(action)) },
                     onSelect = ::selectDevice,
-                    onBack = ::finish
+                    onBack = ::finish,
+                    lastSelectedAddress = lastSelectedAddress
                 )
             }
         }
@@ -123,16 +129,13 @@ class DeviceListActivity : AppCompatActivity() {
         if (hasBlePermissions()) {
             startScanWithPermissions()
         } else {
-            setStatus(getString(R.string.status_ble_permission_denied))
             showPermissionDeniedPlaceholder()
         }
     }
 
     private fun startScanWithPermissions() {
+        if (scanCallback != null || uiState.requestingPermissions) return
         if (adapter?.isEnabled != true) {
-            setRefreshing(false)
-            toast(getString(R.string.toast_bluetooth_off))
-            setStatus(getString(R.string.status_bluetooth_off))
             showPlaceholder(
                 R.string.device_placeholder_bluetooth_off_title,
                 R.string.device_placeholder_bluetooth_off_subtitle
@@ -140,14 +143,10 @@ class DeviceListActivity : AppCompatActivity() {
             return
         }
         if (!hasBlePermissions()) {
-            setRefreshing(false)
-            setStatus(getString(R.string.status_requesting_permissions))
-            requestPermissions(requiredPermissions(), REQUEST_BLE_PERMISSIONS)
+            requestBlePermissions()
             return
         }
         if (Build.VERSION.SDK_INT < 31 && !isLocationEnabled()) {
-            setRefreshing(false)
-            setStatus(getString(R.string.status_location_off))
             showPlaceholder(
                 R.string.device_placeholder_location_off_title,
                 R.string.device_placeholder_location_off_subtitle,
@@ -164,20 +163,21 @@ class DeviceListActivity : AppCompatActivity() {
             scanner = adapter?.bluetoothLeScanner
         }
         if (scanner == null) {
-            setRefreshing(false)
-            setStatus(getString(R.string.status_ble_scanner_unavailable))
             showPlaceholder(
                 R.string.device_placeholder_scanner_unavailable_title,
                 R.string.device_placeholder_scanner_unavailable_subtitle
             )
             return
         }
-        stopScan()
         scanResults.clear()
-        showPlaceholder(R.string.device_placeholder_scanning_title, scanningSubtitle())
         val callback = newScanCallback()
         scanCallback = callback
-        uiState = uiState.copy(refreshing = true, status = getString(R.string.status_scanning))
+        uiState = uiState.copy(
+            placeholder = DeviceListPlaceholder(R.string.device_placeholder_scanning_title, scanningSubtitle()),
+            refreshing = true,
+            scanFailure = null,
+            devices = emptyList()
+        )
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setReportDelay(0L)
@@ -194,20 +194,14 @@ class DeviceListActivity : AppCompatActivity() {
     @SuppressLint("MissingPermission")
     private fun stopScan() {
         handler.removeCallbacks(stopScanRunnable)
-        val callback = scanCallback
+        val callback = scanCallback ?: return
         scanCallback = null
-        if (callback != null) {
-            scanner?.stopScan(callback)
-            val count = scanResults.size
-            setStatus(resources.getQuantityString(R.plurals.status_found_devices, count, count))
-            if (scanResults.isEmpty()) {
-                showPlaceholder(
-                    R.string.device_placeholder_no_devices_title,
-                    R.string.device_placeholder_no_devices_subtitle
-                )
-            }
+        scanner?.stopScan(callback)
+        if (scanResults.isEmpty()) {
+            showPlaceholder(R.string.device_placeholder_no_devices_title, R.string.device_placeholder_no_devices_subtitle)
+        } else {
+            uiState = uiState.copy(refreshing = false)
         }
-        setRefreshing(false)
     }
 
     @SuppressLint("MissingPermission")
@@ -227,11 +221,9 @@ class DeviceListActivity : AppCompatActivity() {
         uiState = uiState.copy(devices = scanResults.values.toList())
     }
 
-    private fun selectDevice(device: DiscoveredDevice) {
-        val data = Intent()
-            .putExtra(EXTRA_DEVICE_ADDRESS, device.address)
-            .putExtra(EXTRA_DEVICE_NAME, device.name)
-        setResult(RESULT_OK, data)
+    @VisibleForTesting
+    internal fun selectDevice(device: DiscoveredDevice) {
+        setResult(RESULT_OK, selectionIntent(device))
         finish()
     }
 
@@ -243,6 +235,8 @@ class DeviceListActivity : AppCompatActivity() {
     ) {
         uiState = uiState.copy(
             placeholder = DeviceListPlaceholder(title, subtitle, icon, recovery),
+            refreshing = false,
+            scanFailure = null,
             devices = emptyList()
         )
     }
@@ -282,7 +276,11 @@ class DeviceListActivity : AppCompatActivity() {
             startActivity(intent)
             return
         }
-        setStatus(getString(R.string.status_requesting_permissions))
+        requestBlePermissions()
+    }
+
+    private fun requestBlePermissions() {
+        uiState = uiState.copy(requestingPermissions = true, scanFailure = null, devices = emptyList())
         requestPermissions(requiredPermissions(), REQUEST_BLE_PERMISSIONS)
     }
 
@@ -367,12 +365,10 @@ class DeviceListActivity : AppCompatActivity() {
         if (requestCode != REQUEST_BLE_PERMISSIONS) {
             return
         }
+        uiState = uiState.copy(requestingPermissions = false)
         if (hasBlePermissions()) {
             startScanWithPermissions()
         } else {
-            setRefreshing(false)
-            toast(getString(R.string.toast_ble_permission_denied))
-            setStatus(getString(R.string.status_ble_permission_denied))
             showPermissionDeniedPlaceholder()
         }
     }
@@ -386,17 +382,5 @@ class DeviceListActivity : AppCompatActivity() {
             manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
                     || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
         }
-    }
-
-    private fun setStatus(status: String) {
-        uiState = uiState.copy(status = status)
-    }
-
-    private fun toast(message: String) {
-        Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun setRefreshing(refreshing: Boolean) {
-        uiState = uiState.copy(refreshing = refreshing)
     }
 }

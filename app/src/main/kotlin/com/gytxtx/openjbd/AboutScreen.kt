@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -34,9 +35,12 @@ internal fun AboutScreen(
     onBack: () -> Unit
 ) {
     AboutPage(R.string.about_title, onBack) { padding ->
+        // Wide pages get a little more reading measure without turning the card into a banner.
+        val contentWidth = if (LocalConfiguration.current.screenWidthDp >= 840) 720.dp else 560.dp
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
-                .pageWidth(560.dp).verticalScroll(rememberScrollState()).padding(horizontal = PageGutter, vertical = 24.dp),
+                .pageWidth(contentWidth)
+                .verticalScroll(rememberScrollState()).padding(horizontal = PageGutter, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             val colors = MaterialTheme.colorScheme

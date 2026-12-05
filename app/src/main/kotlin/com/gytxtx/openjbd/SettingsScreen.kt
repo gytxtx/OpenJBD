@@ -3,7 +3,9 @@ package com.gytxtx.openjbd
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,9 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 
-internal data class SettingOption(val value: String, val label: Int)
+internal data class SettingOption(val value: String, val label: Int, val shortLabel: Int = label)
 
 internal enum class SettingMenu(
     val title: Int,
@@ -48,12 +52,12 @@ internal enum class SettingMenu(
     val defaultIndex: Int = 0
 ) {
     Theme(
-        R.string.setting_dark_theme,
+        R.string.setting_theme,
         R.drawable.ic_dark_mode_24,
         listOf(
-            SettingOption(AppSettings.VALUE_SYSTEM, R.string.setting_dark_theme_system),
-            SettingOption(AppSettings.VALUE_DARK, R.string.setting_dark_theme_always_on),
-            SettingOption(AppSettings.VALUE_LIGHT, R.string.setting_dark_theme_always_off)
+            SettingOption(AppSettings.VALUE_SYSTEM, R.string.setting_theme_system),
+            SettingOption(AppSettings.VALUE_LIGHT, R.string.setting_theme_light),
+            SettingOption(AppSettings.VALUE_DARK, R.string.setting_theme_dark)
         )
     ),
     Language(
@@ -69,8 +73,16 @@ internal enum class SettingMenu(
         R.string.setting_temperature_unit,
         R.drawable.ic_thermostat_24,
         listOf(
-            SettingOption(AppSettings.VALUE_C, R.string.setting_temp_celsius),
-            SettingOption(AppSettings.VALUE_F, R.string.setting_temp_fahrenheit)
+            SettingOption(AppSettings.VALUE_C, R.string.setting_temp_celsius, R.string.unit_celsius),
+            SettingOption(AppSettings.VALUE_F, R.string.setting_temp_fahrenheit, R.string.unit_fahrenheit)
+        )
+    ),
+    CellView(
+        R.string.setting_cell_view,
+        R.drawable.ic_grid_view_24,
+        listOf(
+            SettingOption(AppSettings.VALUE_CELL_LIST, R.string.setting_cell_view_list),
+            SettingOption(AppSettings.VALUE_CELL_GRID, R.string.setting_cell_view_grid)
         )
     ),
     Refresh(
@@ -90,6 +102,7 @@ internal data class SettingsValues(
     val theme: String,
     val language: String,
     val temperature: String,
+    val cellView: String,
     val refresh: String,
     val autoConnect: Boolean
 ) {
@@ -99,6 +112,7 @@ internal data class SettingsValues(
             language = AppSettings.languageValue(context),
             temperature = AppSettings.prefs(context).getString(AppSettings.PREF_TEMP_UNIT, AppSettings.VALUE_C)
                 ?: AppSettings.VALUE_C,
+            cellView = AppSettings.cellViewValue(context),
             refresh = AppSettings.refreshIntervalValue(context),
             autoConnect = AppSettings.autoConnectEnabled(context)
         )
@@ -113,48 +127,63 @@ internal fun SettingsScreen(
     onAbout: () -> Unit
 ) {
     var activeMenu by rememberSaveable { mutableStateOf<SettingMenu?>(null) }
-    val sectionColor = MaterialTheme.colorScheme.primary
     val showMenu: (SettingMenu) -> Unit = { activeMenu = it }
-    Column(
-        modifier = Modifier.fillMaxSize().pageWidth().verticalScroll(rememberScrollState())
-            .padding(start = PageGutter, top = 8.dp, end = PageGutter, bottom = 24.dp)
-    ) {
-        ListSectionHeading(R.string.settings_group_interface, Modifier.padding(start = 4.dp, bottom = 8.dp), sectionColor)
-        ListGroup {
-            SegmentSurface(0, 3) { SettingsMenuRow(SettingMenu.Theme, values.theme, showMenu) }
-            SegmentSurface(1, 3) { SettingsMenuRow(SettingMenu.Language, values.language, showMenu) }
-            SegmentSurface(2, 3) { TemperatureSetting(values.temperature, onSelect) }
-        }
-
-        ListSectionHeading(
-            R.string.settings_group_device, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), sectionColor
-        )
-        ListGroup {
-            SegmentSurface(0, 2) { SettingsMenuRow(SettingMenu.Refresh, values.refresh, showMenu) }
-            SegmentSurface(1, 2) {
-                ListDetailRow(
-                    R.drawable.ic_bluetooth_searching_24,
-                    stringResource(R.string.setting_auto_connect),
-                    subtitle = stringResource(R.string.setting_auto_connect_subtitle),
-                    modifier = Modifier.toggleable(values.autoConnect, role = Role.Switch, onValueChange = onAutoConnect)
-                ) {
-                    Switch(checked = values.autoConnect, onCheckedChange = null, thumbContent = {
-                        SwitchThumb(values.autoConnect)
-                    })
+    val sections = listOf<@Composable () -> Unit>(
+        {
+            SettingsSection(R.string.settings_group_monitoring) {
+                SegmentSurface(0, 3) { SegmentedSetting(SettingMenu.CellView, values.cellView, onSelect) }
+                SegmentSurface(1, 3) { SegmentedSetting(SettingMenu.Temperature, values.temperature, onSelect) }
+                SegmentSurface(2, 3) { SettingsMenuRow(SettingMenu.Refresh, values.refresh, showMenu) }
+            }
+        },
+        {
+            SettingsSection(R.string.settings_group_connection) {
+                SegmentSurface(0, 1) {
+                    ListDetailRow(
+                        R.drawable.ic_bluetooth_searching_24,
+                        stringResource(R.string.setting_auto_connect),
+                        subtitle = stringResource(R.string.setting_auto_connect_subtitle),
+                        modifier = Modifier.toggleable(values.autoConnect, role = Role.Switch, onValueChange = onAutoConnect)
+                    ) {
+                        Switch(checked = values.autoConnect, onCheckedChange = null, thumbContent = {
+                            SwitchThumb(values.autoConnect)
+                        })
+                    }
                 }
             }
+        },
+        {
+            SettingsSection(R.string.settings_group_appearance) {
+                SegmentSurface(0, 2) { SettingsMenuRow(SettingMenu.Theme, values.theme, showMenu) }
+                SegmentSurface(1, 2) { SettingsMenuRow(SettingMenu.Language, values.language, showMenu) }
+            }
+        },
+        {
+            SegmentSurface(0, 1) {
+                ListDetailRow(
+                    R.drawable.ic_info_24,
+                    stringResource(R.string.setting_about),
+                    stringResource(R.string.setting_about_subtitle),
+                    Modifier.clickable(role = Role.Button, onClick = onAbout)
+                ) { RowChevron() }
+            }
         }
-
-        ListSectionHeading(
-            R.string.settings_group_other, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), sectionColor
-        )
-        SegmentSurface(0, 1) {
-            ListDetailRow(
-                R.drawable.ic_info_24,
-                stringResource(R.string.setting_about),
-                stringResource(R.string.setting_about_subtitle),
-                Modifier.clickable(role = Role.Button, onClick = onAbout)
-            ) { RowChevron() }
+    )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pageWidthDp = pageMeasure(maxWidth)
+        val panelCount = contentColumns(pageWidthDp)
+        val runs = distributeSections(sections, panelCount)
+        val panelPairs = runs.map { run -> @Composable { run.forEach { it() } } }
+        Column(
+            modifier = Modifier.fillMaxSize().pageWidth(pageWidthDp).verticalScroll(rememberScrollState())
+                .padding(start = PageGutter, top = 8.dp, end = PageGutter, bottom = 24.dp)
+        ) {
+            ResponsivePanels(
+                columns = runs.size,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                panels = panelPairs
+            )
         }
     }
     activeMenu?.let { menu ->
@@ -162,6 +191,7 @@ internal fun SettingsScreen(
             SettingMenu.Theme -> values.theme
             SettingMenu.Language -> values.language
             SettingMenu.Temperature -> values.temperature
+            SettingMenu.CellView -> values.cellView
             SettingMenu.Refresh -> values.refresh
         }
         SettingsDialog(menu, current, onDismiss = { activeMenu = null }) { value ->
@@ -171,12 +201,19 @@ internal fun SettingsScreen(
     }
 }
 
+@Composable
+private fun SettingsSection(title: Int, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ListSectionHeading(title, Modifier.padding(start = 4.dp), MaterialTheme.colorScheme.primary)
+        ListGroup(content = content)
+    }
+}
+
 private fun SettingMenu.selectedOption(current: String) =
     options.firstOrNull { it.value == current } ?: options[defaultIndex]
 
 @Composable
-private fun TemperatureSetting(current: String, onSelect: (SettingMenu, String) -> Unit) {
-    val menu = SettingMenu.Temperature
+private fun SegmentedSetting(menu: SettingMenu, current: String, onSelect: (SettingMenu, String) -> Unit) {
     val selected = menu.selectedOption(current)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -210,7 +247,13 @@ private fun TemperatureSetting(current: String, onSelect: (SettingMenu, String) 
                             }
                         )
                     }
-                ) { Text(stringResource(option.label)) }
+                ) {
+                    val labelModifier = if (option.shortLabel != option.label) {
+                        val spokenLabel = stringResource(option.label)
+                        Modifier.clearAndSetSemantics { contentDescription = spokenLabel }
+                    } else Modifier
+                    Text(stringResource(option.shortLabel), labelModifier)
+                }
             }
         }
     }

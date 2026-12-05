@@ -51,7 +51,12 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-        maybeAutoConnect()
+        val snapshot = repository.getSnapshot()
+        if (!snapshot.connected && snapshot.connectionState != ConnectionState.CONNECTING &&
+            snapshot.connectionState != ConnectionState.WAITING_RECONNECT
+        ) {
+            maybeAutoConnect()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -86,10 +91,11 @@ class MainActivity : AppCompatActivity() {
                 recreate()
             }
             SettingMenu.Temperature -> prefs.edit().putString(AppSettings.PREF_TEMP_UNIT, value).apply()
+            SettingMenu.CellView -> prefs.edit().putString(AppSettings.PREF_CELL_VIEW, value).apply()
             SettingMenu.Refresh -> {
                 val interval = value.toLong()
                 AppSettings.setRefreshIntervalMs(this, interval)
-                if (repository.getSnapshot().connected) connectionManager.setRefreshInterval(interval)
+                connectionManager.setRefreshInterval(interval)
             }
         }
     }

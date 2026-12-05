@@ -23,11 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,12 +36,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,13 +58,21 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gytxtx.openjbd.data.BmsUiState
 import com.gytxtx.openjbd.data.ConnectionState
 import com.gytxtx.openjbd.protocol.JbdBasicInfo
 import com.gytxtx.openjbd.protocol.JbdCellVoltages
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+private const val PROTECTION_PREVIEW_LIMIT = 2
+
+private class OverviewSection(
+    val key: String = "summary",
+    val fullWidth: Boolean = false,
+    val content: @Composable () -> Unit
+)
 
 @Composable
 internal fun OverviewScreen(
@@ -78,51 +86,147 @@ internal fun OverviewScreen(
     val reconnecting = snapshot.connectionState == ConnectionState.WAITING_RECONNECT
     val showTelemetry = info != null || snapshot.connected
     val initialStatus = stringResource(R.string.status_select_bms)
+    val context = LocalContext.current
+    val cellView = rememberCellViewMode(context)
+    val protectionReasons = info?.let { context.activeProtectionLabels(it) }.orEmpty()
+    val protectionActive = info != null && info.protectionState != 0
+    val hasUnknownProtection = info != null && info.protectionState.countOneBits() > protectionReasons.size
     val hasDisconnectDetail = !snapshot.status.isNullOrBlank() && snapshot.status != initialStatus
     val showConnection = showTelemetry || snapshot.connectionState != ConnectionState.DISCONNECTED || hasDisconnectDetail
     val showPrompt = !showTelemetry && !connecting && !reconnecting
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().pageWidth(),
-        contentPadding = PaddingValues(start = PageGutter, top = 8.dp, end = PageGutter, bottom = 24.dp),
-        verticalArrangement = if (showPrompt) Arrangement.Center else Arrangement.Top
-    ) {
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pageWidthDp = pageMeasure(maxWidth)
+        // The header and the prompt keep the full measure; only telemetry splits into panels.
+        val pageColumns = if (showTelemetry) contentColumns(pageWidthDp) else 1
+        val sections = mutableListOf<OverviewSection>()
         if (showConnection) {
-            overviewSection("connection") { ConnectionCard(snapshot, onCancelReconnect) }
+            sections += OverviewSection {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ConnectionCard(snapshot, onCancelReconnect)
+                    if (showTelemetry) {
+                        if (protectionActive) {
+                            val hasMore = protectionReasons.size > PROTECTION_PREVIEW_LIMIT ||
+                                (protectionReasons.isNotEmpty() && hasUnknownProtection)
+                            ProtectionNotice(protectionReasons, hasMore) {
+                                val statusRow = packRows(sections, pageColumns)
+                                    .indexOfFirst { row -> row.any { it.key == "status" } }
+                                if (statusRow >= 0) scope.launch { listState.animateScrollToItem(statusRow) }
+                            }
+                        }
+                        ChargeCard(info)
+                        ElectricalReadings(info)
+                    }
+                }
+            }
         }
         if (showPrompt) {
-            item("empty") { ConnectPrompt(onSelectDevice) }
+            sections += OverviewSection("empty") { ConnectPrompt(onSelectDevice) }
         }
         if (showTelemetry) {
-            overviewSection("soc") { ChargeCard(info) }
-            overviewSection("electrical") { ElectricalReadings(info) }
-            overviewSection("status") { BatteryStatusCard(info) }
-            overviewSection("pack") { PackCard(info) }
-            overviewSection("temperature") { TemperatureCard(info) }
-            overviewSection("cell-heading") {
-                ListSectionHeading(R.string.cell_voltages_title, Modifier.padding(start = 4.dp, top = 4.dp))
+            sections += OverviewSection("status") {
+                BatteryStatusCard(info, protectionReasons, hasUnknownProtection)
             }
-            if (voltages == null) {
-                item("empty-cells") {
-                    Text(
-                        stringResource(R.string.empty_cells),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
-                    )
+            if (info != null) {
+                sections += OverviewSection("capacity") { CapacityCard(info) }
+            }
+            sections += OverviewSection("pack") { PackCard(info) }
+            sections += OverviewSection("temperature") { TemperatureCard(info) }
+            if (pageColumns == 1) {
+                sections += OverviewSection("cell-heading") {
+                    ListSectionHeading(R.string.cell_voltages_title, Modifier.padding(start = 4.dp, top = 4.dp))
+                }
+                if (voltages == null) {
+                    sections += OverviewSection("empty-cells") {
+                        Text(
+                            stringResource(R.string.empty_cells),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    sections += OverviewSection("cell-summary") { CellSummary(voltages) }
+                    if (cellView == AppSettings.VALUE_CELL_GRID) {
+                        sections += OverviewSection("cell-grid") {
+                            CellVoltageGrid(voltages, info?.balanceStates)
+                        }
+                    } else {
+                        voltages.cells.forEachIndexed { index, voltage ->
+                            sections += OverviewSection("cell-$index") {
+                                CellVoltage(index, voltage, voltages, info?.balanceStates?.getOrNull(index) == true)
+                            }
+                        }
+                    }
                 }
             } else {
-                overviewSection("cell-summary") { CellSummary(voltages) }
-                itemsIndexed(voltages.cells, key = { index, _ -> "cell-$index" }) { index, voltage ->
-                    CellVoltage(index, voltage, voltages, info?.balanceStates?.getOrNull(index) == true)
+                // The heading travels with its readings; the block spans the page so it can flow wide.
+                sections += OverviewSection("cells", fullWidth = true) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ListSectionHeading(R.string.cell_voltages_title, Modifier.padding(start = 4.dp, top = 4.dp))
+                        if (voltages == null) {
+                            Text(
+                                stringResource(R.string.empty_cells),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            CellSummary(voltages)
+                            CellReadings(cellView, voltages, info?.balanceStates)
+                        }
+                    }
+                }
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().pageWidth(pageWidthDp),
+            state = listState,
+            contentPadding = PaddingValues(start = PageGutter, top = 8.dp, end = PageGutter, bottom = 24.dp),
+            verticalArrangement = if (showPrompt) Arrangement.Center else Arrangement.Top
+        ) {
+            packRows(sections, pageColumns).forEach { row ->
+                item(row.first().key) {
+                    ResponsivePanels(
+                        columns = if (row.size == 1 && row.first().fullWidth) 1 else pageColumns,
+                        panels = row.map { section ->
+                            @Composable {
+                                Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), content = { section.content() })
+                            }
+                        }
+                    )
                 }
             }
         }
     }
 }
 
-private fun LazyListScope.overviewSection(key: String, content: @Composable () -> Unit) {
-    item(key) { Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) { content() } }
+/** Sections grouped into grid rows; a full-width section always starts a row of its own. */
+private fun packRows(sections: List<OverviewSection>, columns: Int): List<List<OverviewSection>> {
+    if (columns <= 1) return sections.map { listOf(it) }
+    val rows = mutableListOf<List<OverviewSection>>()
+    val current = mutableListOf<OverviewSection>()
+    sections.forEach { section ->
+        if (section.fullWidth) {
+            if (current.isNotEmpty()) {
+                rows += current.toList()
+                current.clear()
+            }
+            rows += listOf(section)
+            return@forEach
+        }
+        if (current.size == columns) {
+            rows += current.toList()
+            current.clear()
+        }
+        current += section
+    }
+    if (current.isNotEmpty()) rows += current.toList()
+    return rows
 }
 
 @Composable
@@ -205,7 +309,10 @@ private fun ConnectionCard(snapshot: BmsUiState, onCancelReconnect: () -> Unit) 
         else -> Triple(R.string.connection_issue, R.drawable.ic_link_off_24, BadgeTone.Alert)
     }
     val (background, foreground) = tone.colors()
-    val detail = snapshot.status?.takeIf { it.isNotBlank() }
+    val status = snapshot.status?.takeIf { it.isNotBlank() }
+    val detail = if (state == ConnectionState.PARSE_ERROR && snapshot.basicInfo != null) {
+        listOfNotNull(status, stringResource(R.string.showing_last_readings)).joinToString("\n")
+    } else status
     Surface(
         modifier = Modifier.fillMaxWidth().animateContentSize(OpenJbdMotion.resize),
         shape = MaterialTheme.shapes.large,
@@ -248,8 +355,42 @@ private fun ConnectionCard(snapshot: BmsUiState, onCancelReconnect: () -> Unit) 
 }
 
 @Composable
+private fun ProtectionNotice(reasons: List<String>, hasMore: Boolean, onViewAll: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.errorContainer,
+        contentColor = colors.onErrorContainer
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                ListSectionHeading(R.string.protection_active, color = colors.onErrorContainer)
+                reasons.take(PROTECTION_PREVIEW_LIMIT).forEach { reason ->
+                    Text(reason, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (hasMore) {
+                TextButton(
+                    onClick = onViewAll,
+                    modifier = Modifier.widthIn(max = 128.dp).heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.action_view_all_protections), color = colors.onErrorContainer)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChargeCard(info: JbdBasicInfo?) {
-    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -258,41 +399,21 @@ private fun ChargeCard(info: JbdBasicInfo?) {
         contentColor = colors.onPrimaryContainer
     ) {
         Column(
-            Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ListSectionHeading(R.string.state_of_charge, color = colors.onPrimaryContainer)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
-                    ListSectionHeading(R.string.state_of_charge, color = colors.onPrimaryContainer)
-                    Text(
-                        info?.let { stringResource(R.string.format_value_percent, it.soc) }
-                            ?: stringResource(R.string.placeholder_percent),
-                        style = MaterialTheme.typography.displayLarge
-                    )
-                }
-                IconTile(
-                    R.drawable.ic_battery_android_bolt_24,
-                    Modifier.size(42.dp),
-                    lerp(colors.primaryContainer, colors.onPrimaryContainer, 0.12f),
-                    colors.onPrimaryContainer,
-                    MaterialTheme.shapes.small,
-                    iconSize = 22.dp
+                Text(
+                    info?.let { stringResource(R.string.format_value_percent, it.soc) }
+                        ?: stringResource(R.string.placeholder_percent),
+                    style = MaterialTheme.typography.displayLarge.tabular
                 )
-            }
-            if (info != null) {
-                TelemetryProgress(
-                    info.soc / 100f, colors.onPrimaryContainer,
-                    lerp(colors.primaryContainer, colors.onPrimaryContainer, 0.22f),
-                    thickness = 12.dp
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                if (info != null) {
                     val chargeStatus = when {
                         info.current >= 0.05f -> R.string.charge_charging
                         info.current <= -0.05f -> R.string.charge_discharging
@@ -302,119 +423,112 @@ private fun ChargeCard(info: JbdBasicInfo?) {
                         stringResource(chargeStatus),
                         if (chargeStatus == R.string.charge_charging) BadgeTone.Positive else BadgeTone.Neutral
                     )
-                    Text(
-                        context.chargeEstimate(info),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall.tabular,
-                        textAlign = TextAlign.End
-                    )
                 }
-                HorizontalDivider(color = colors.onPrimaryContainer.copy(alpha = 0.20f))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LabeledValue(
-                        stringResource(R.string.param_remaining_capacity),
-                        stringResource(R.string.format_value_capacity_2, info.remainingAh),
-                        colors.onPrimaryContainer,
-                        Modifier.weight(1f)
-                    )
-                    LabeledValue(
-                        stringResource(R.string.label_nominal_capacity),
-                        stringResource(R.string.format_value_capacity_2, info.learnedOrNominalAh),
-                        colors.onPrimaryContainer,
-                        Modifier.weight(1f)
-                    )
-                }
+            }
+            if (info != null) {
+                TelemetryProgress(
+                    info.soc / 100f, colors.onPrimaryContainer,
+                    lerp(colors.primaryContainer, colors.onPrimaryContainer, 0.22f),
+                    thickness = 8.dp
+                )
             }
         }
     }
 }
 
-private fun Context.chargeEstimate(info: JbdBasicInfo): String {
-    val current = abs(info.current)
-    if (current < 0.05f) return getString(R.string.local_ble_note)
-    val charging = info.current >= 0f
-    val capacity = if (charging) maxOf(0f, info.learnedOrNominalAh - info.remainingAh) else info.remainingAh
-    val hours = capacity / current
-    val duration = if (!hours.isFinite() || hours <= 0f) {
-        getString(R.string.estimate_duration_zero)
-    } else {
-        val minutes = (hours * 60f).roundToInt()
-        getString(R.string.estimate_duration_hours_minutes, minutes / 60, minutes % 60)
+@Composable
+private fun CapacityCard(info: JbdBasicInfo) {
+    val context = LocalContext.current
+    OverviewPanel(R.string.parameters_group_capacity) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiniReadout(
+                R.string.param_remaining_capacity,
+                stringResource(R.string.format_value_capacity_2, info.remainingAh),
+                Modifier.weight(1f)
+            )
+            MiniReadout(
+                R.string.label_nominal_capacity,
+                stringResource(R.string.format_value_capacity_2, info.learnedOrNominalAh),
+                Modifier.weight(1f)
+            )
+        }
+        MiniReadout(R.string.metric_cycles, stringResource(R.string.format_value_integer, info.cycleCount), Modifier.fillMaxWidth())
+        Text(
+            context.chargeEstimate(info),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium.tabular
+        )
     }
-    return getString(if (charging) R.string.estimate_time_to_full else R.string.estimate_time_to_empty, duration)
 }
+
+private fun Context.chargeEstimate(info: JbdBasicInfo): String =
+    chargeEstimateOrNull(info) ?: getString(R.string.local_ble_note)
 
 @Composable
 private fun ElectricalReadings(info: JbdBasicInfo?) {
-    val placeholder = stringResource(R.string.placeholder_value)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ListSectionHeading(R.string.overview_electrical, Modifier.padding(start = 4.dp, top = 4.dp))
-        MetricPair(
-            Metric(R.string.metric_voltage, R.drawable.ic_battery_4_bar_24, info?.let {
-                stringResource(R.string.format_value_voltage_2, it.totalVoltage)
-            } ?: placeholder),
-            Metric(R.string.metric_current, R.drawable.ic_electric_bolt_24, info?.let {
-                stringResource(R.string.format_value_current_2, it.current)
-            } ?: placeholder)
-        )
-        MetricPair(
-            Metric(R.string.metric_power, R.drawable.ic_bolt_24, info?.let {
-                stringResource(R.string.format_value_power_1, it.totalVoltage * it.current)
-            } ?: placeholder),
-            Metric(R.string.metric_cycles, R.drawable.ic_cycle_24, info?.let {
-                stringResource(R.string.format_value_integer, it.cycleCount)
-            } ?: placeholder)
-        )
-    }
-}
-
-private data class Metric(val label: Int, val icon: Int, val value: String)
-
-@Composable
-private fun MetricPair(first: Metric, second: Metric) {
-    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricCard(first, Modifier.weight(1f).fillMaxHeight())
-        MetricCard(second, Modifier.weight(1f).fillMaxHeight())
-    }
-}
-
-@Composable
-private fun MetricCard(metric: Metric, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    Surface(modifier, MaterialTheme.shapes.medium, cardSurfaceColor()) {
-        Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
+    val voltage = info?.let { stringResource(R.string.format_value_voltage_2, it.totalVoltage) }
+        ?: stringResource(R.string.placeholder_voltage)
+    val current = info?.let { stringResource(R.string.format_value_current_2, it.current) }
+        ?: stringResource(R.string.placeholder_current)
+    val power = info?.let { stringResource(R.string.format_value_power_1, it.totalVoltage * it.current) }
+        ?: stringResource(R.string.placeholder_power)
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, cardSurfaceColor()) {
+        BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            val columns = columnsFor(maxWidth, 3, 130.dp * fontScale)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                maxItemsInEachRow = columns,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                IconTile(metric.icon, Modifier.size(26.dp), shape = MaterialTheme.shapes.extraSmall, iconSize = 16.dp)
-                Text(stringResource(metric.label), style = typography.labelLarge, color = colors.onSurfaceVariant)
+                ElectricalReading(R.string.metric_voltage, voltage, Modifier.weight(1f))
+                ElectricalReading(R.string.metric_current, current, Modifier.weight(1f))
+                ElectricalReading(R.string.metric_power, power, Modifier.weight(1f))
             }
-            val unitStart = metric.value.lastIndexOf(' ')
-            val reading = buildAnnotatedString {
-                if (unitStart < 0) {
-                    append(metric.value)
-                } else {
-                    append(metric.value.substring(0, unitStart))
-                    withStyle(typography.labelLarge.toSpanStyle().copy(color = colors.onSurfaceVariant)) {
-                        append(metric.value.substring(unitStart))
-                    }
-                }
-            }
-            Text(reading, style = typography.headlineSmall.tabular)
         }
     }
 }
 
 @Composable
-private fun BatteryStatusCard(info: JbdBasicInfo?) {
+private fun ElectricalReading(@StringRes label: Int, value: String, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(label), style = typography.labelLarge, color = colors.onSurfaceVariant)
+        val unitStart = value.lastIndexOf(' ')
+        val reading = buildAnnotatedString {
+            if (unitStart < 0) {
+                append(value)
+            } else {
+                append(value, 0, unitStart)
+                withStyle(typography.labelLarge.toSpanStyle().copy(color = colors.onSurfaceVariant)) {
+                    append(value, unitStart, value.length)
+                }
+            }
+        }
+        Text(reading, style = typography.titleLarge.tabular)
+    }
+}
+
+@Composable
+private fun BatteryStatusCard(info: JbdBasicInfo?, protectionReasons: List<String>, hasUnknownProtection: Boolean) {
     val context = LocalContext.current
     val placeholder = stringResource(R.string.placeholder_value)
     OverviewPanel(R.string.metric_status) {
+        BatteryStatusRow(R.string.metric_protection) {
+            when {
+                info == null -> StatusBadge(placeholder)
+                info.protectionState == 0 -> StatusBadge(stringResource(R.string.protection_none), BadgeTone.Positive)
+                protectionReasons.isEmpty() -> StatusBadge(stringResource(R.string.protection_active), BadgeTone.Alert)
+                else -> {
+                    protectionReasons.forEach { StatusBadge(it, BadgeTone.Alert) }
+                    if (hasUnknownProtection) {
+                        StatusBadge(stringResource(R.string.protection_additional_unknown), BadgeTone.Alert)
+                    }
+                }
+            }
+        }
         BatteryStatusRow(R.string.metric_mos) {
             MosState(R.string.label_charge, info?.chargeEnabled)
             MosState(R.string.label_discharge, info?.dischargeEnabled)
@@ -425,19 +539,6 @@ private fun BatteryStatusCard(info: JbdBasicInfo?) {
                 info?.let { context.balanceSummary(it) } ?: placeholder,
                 if (balancing) BadgeTone.Accent else BadgeTone.Neutral
             )
-        }
-        BatteryStatusRow(R.string.metric_protection) {
-            val alerts = info?.let { context.activeProtectionLabels(it) }.orEmpty()
-            if (info == null || info.protectionState == 0) {
-                StatusBadge(
-                    if (info == null) placeholder else stringResource(R.string.protection_none),
-                    if (info == null) BadgeTone.Neutral else BadgeTone.Positive
-                )
-            } else {
-                alerts.ifEmpty { listOf(stringResource(R.string.protection_active)) }.forEach {
-                    StatusBadge(it, BadgeTone.Alert)
-                }
-            }
         }
     }
 }
@@ -608,7 +709,8 @@ private fun CellSummary(voltages: JbdCellVoltages) {
         Triple(R.string.cell_average_voltage, voltages.average, BadgeTone.Neutral)
     )
     BoxWithConstraints {
-        val columns = if (maxWidth >= 520.dp) 4 else 2
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = columnsFor(maxWidth, 4, 112.dp * fontScale)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             metrics.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -622,7 +724,196 @@ private fun CellSummary(voltages: JbdCellVoltages) {
 }
 
 @Composable
-private fun CellVoltage(index: Int, voltage: Float, voltages: JbdCellVoltages, balancing: Boolean) {
+private fun rememberCellViewMode(context: Context): String {
+    val prefs = remember(context) { AppSettings.prefs(context) }
+    var cellView by remember(context, prefs) { mutableStateOf(AppSettings.cellViewValue(context)) }
+    DisposableEffect(context, prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == AppSettings.PREF_CELL_VIEW) cellView = AppSettings.cellViewValue(context)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        cellView = AppSettings.cellViewValue(context)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return cellView
+}
+
+@Composable
+private fun CellVoltage(
+    index: Int,
+    voltage: Float,
+    voltages: JbdCellVoltages,
+    balancing: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val highlight = cellHighlight(voltage, voltages, balancing)
+
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    stringResource(R.string.cell_label, index + 1),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                CellBadges(highlight, balancing)
+                Text(
+                    stringResource(R.string.format_value_voltage_3, voltage),
+                    style = MaterialTheme.typography.titleMedium.tabular,
+                    maxLines = 1
+                )
+            }
+            TelemetryProgress(
+                highlight.fraction, highlight.color, colors.surfaceVariant,
+                Modifier.clearAndSetSemantics {}, thickness = 5.dp
+            )
+        }
+        InsetDivider(start = 8.dp, end = 8.dp)
+    }
+}
+
+@Composable
+private fun CellVoltageGrid(voltages: JbdCellVoltages, balanceStates: BooleanArray?, modifier: Modifier = Modifier) {
+    val spacing = 8.dp
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        CellVoltageGridRows(voltages, balanceStates, cellGridColumns(maxWidth, spacing), spacing)
+    }
+}
+
+@Composable
+private fun cellGridColumns(width: Dp, spacing: Dp): Int {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    return columnsFor(width, 6, 150.dp * fontScale + spacing)
+}
+
+@Composable
+private fun CellVoltageGridRows(
+    voltages: JbdCellVoltages,
+    balanceStates: BooleanArray?,
+    columns: Int,
+    spacing: Dp
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+        voltages.cells.chunked(columns).forEachIndexed { rowIndex, row ->
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(spacing)
+            ) {
+                row.forEachIndexed { columnIndex, voltage ->
+                    val index = rowIndex * columns + columnIndex
+                    CellVoltageGridTile(
+                        index = index,
+                        voltage = voltage,
+                        voltages = voltages,
+                        balancing = balanceStates?.getOrNull(index) == true,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Wide pages keep their own scroll position, so cell readings arrive as chunked rows instead. */
+@Composable
+private fun CellReadings(
+    cellView: String,
+    voltages: JbdCellVoltages,
+    balanceStates: BooleanArray?
+) {
+    val spacing = 8.dp
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (cellView == AppSettings.VALUE_CELL_GRID) {
+            CellVoltageGridRows(voltages, balanceStates, cellGridColumns(maxWidth, spacing), spacing)
+        } else {
+            val columns = cellListColumns(maxWidth)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                voltages.cells.chunked(columns).forEachIndexed { rowIndex, row ->
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(spacing)
+                    ) {
+                        row.forEachIndexed { columnIndex, voltage ->
+                            val index = rowIndex * columns + columnIndex
+                            CellVoltage(
+                                index = index,
+                                voltage = voltage,
+                                voltages = voltages,
+                                balancing = balanceStates?.getOrNull(index) == true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun cellListColumns(width: Dp): Int {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    return columnsFor(width, 3, 240.dp * fontScale)
+}
+
+@Composable
+private fun CellVoltageGridTile(
+    index: Int,
+    voltage: Float,
+    voltages: JbdCellVoltages,
+    balancing: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val highlight = cellHighlight(voltage, voltages, balancing)
+    Surface(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        shape = MaterialTheme.shapes.medium,
+        color = cardSurfaceColor()
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                stringResource(R.string.cell_label, index + 1),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                stringResource(R.string.format_value_voltage_3, voltage),
+                style = MaterialTheme.typography.titleMedium.tabular,
+                maxLines = 1
+            )
+            CellBadges(highlight, balancing)
+            TelemetryProgress(
+                highlight.fraction, highlight.color, colors.surfaceVariant,
+                Modifier.clearAndSetSemantics {}, thickness = 4.dp
+            )
+        }
+    }
+}
+
+private class CellHighlight(
+    val isHigh: Boolean,
+    val isLow: Boolean,
+    val fraction: Float,
+    val color: Color
+)
+
+@Composable
+private fun cellHighlight(voltage: Float, voltages: JbdCellVoltages, balancing: Boolean): CellHighlight {
     val colors = MaterialTheme.colorScheme
     val varied = voltages.delta > 0f
     val isHigh = varied && voltage == voltages.max
@@ -637,33 +928,19 @@ private fun CellVoltage(index: Int, voltage: Float, voltages: JbdCellVoltages, b
         isHigh || isLow -> colors.primary
         else -> colors.outline
     }
+    return CellHighlight(isHigh, isLow, fraction, color)
+}
 
-    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    stringResource(R.string.cell_label, index + 1),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (isHigh) CellBadge(R.string.cell_badge_max_short, R.string.cell_badge_max, BadgeTone.Accent)
-                if (isLow) CellBadge(R.string.cell_badge_min_short, R.string.cell_badge_min, BadgeTone.Neutral)
-                if (balancing) CellBadge(R.string.cell_badge_balance_short, R.string.cell_badge_balance, BadgeTone.Positive)
-                Text(
-                    stringResource(R.string.format_value_voltage_3, voltage),
-                    style = MaterialTheme.typography.titleMedium.tabular,
-                    maxLines = 1
-                )
-            }
-            TelemetryProgress(fraction, color, colors.surfaceVariant, Modifier.clearAndSetSemantics {}, thickness = 5.dp)
-        }
-        InsetDivider(start = 8.dp, end = 8.dp)
+@Composable
+private fun CellBadges(highlight: CellHighlight, balancing: Boolean) {
+    if (!highlight.isHigh && !highlight.isLow && !balancing) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (highlight.isHigh) CellBadge(R.string.cell_badge_max_short, R.string.cell_badge_max, BadgeTone.Accent)
+        if (highlight.isLow) CellBadge(R.string.cell_badge_min_short, R.string.cell_badge_min, BadgeTone.Neutral)
+        if (balancing) CellBadge(R.string.cell_badge_balance_short, R.string.cell_badge_balance, BadgeTone.Positive)
     }
 }
 
