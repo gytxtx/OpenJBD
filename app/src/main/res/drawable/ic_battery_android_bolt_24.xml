@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Google Material Symbols Rounded, battery_android_bolt, FILL=0, Apache-2.0. -->
+<!-- Google Material Symbols Outlined, battery_android_bolt, FILL=0, Apache-2.0. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="960"
     android:viewportHeight="960">
-    <group android:translateY="960">
-        <path
-            android:fillColor="@android:color/black"
-            android:pathData="m417-450-25 112q-2 8 5 11t12-2l147-147q10-10 5-22t-19-12h-79l25-112q2-8-5-11t-12 2L324-484q-10 10-5 22t19 12h79ZM160-290h560v-380H160v380Zm0 80q-33 0-56.5-23.5T80-290v-380q0-33 23.5-56.5T160-750h560q33 0 56.5 23.5T800-670v90h20q25 0 42.5 17.5T880-520v80q0 26-17.5 43T820-380h-20v90q0 33-23.5 56.5T720-210H160Zm0-80v-380 380Z" />
-    </group>
+    <path
+        android:fillColor="@android:color/black"
+        android:pathData="M390,630L410,630L590,450L463,450L490,330L470,330L290,510L417,510L390,630ZM160,670L720,670Q720,670 720,670Q720,670 720,670L720,290Q720,290 720,290Q720,290 720,290L160,290Q160,290 160,290Q160,290 160,290L160,670Q160,670 160,670Q160,670 160,670ZM160,750Q127,750 103.5,726.5Q80,703 80,670L80,290Q80,257 103.5,233.5Q127,210 160,210L720,210Q753,210 776.5,233.5Q800,257 800,290L800,380L820,380Q845,380 862.5,397.5Q880,415 880,440L880,520Q880,546 862.5,563Q845,580 820,580L800,580L800,670Q800,703 776.5,726.5Q753,750 720,750L160,750ZM160,670Q160,670 160,670Q160,670 160,670L160,290Q160,290 160,290Q160,290 160,290L160,290Q160,290 160,290Q160,290 160,290L160,670Q160,670 160,670Q160,670 160,670Z" />
 </vector>

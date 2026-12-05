@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Google Material Symbols Rounded, bluetooth_searching, FILL=0, Apache-2.0. -->
+<!-- Google Material Symbols Outlined, bluetooth_searching, FILL=0, Apache-2.0. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="960"
     android:viewportHeight="960">
-    <group android:translateY="960">
-        <path
-            android:fillColor="@android:color/black"
-            android:pathData="M360-384 204-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l156 156v-247q0-18 12-29.5t28-11.5q8 0 15 3t13 9l172 172q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L456-480l144 144q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L428-108q-6 6-13 9t-15 3q-16 0-28-11.5T360-137v-247Zm80-192 76-76-76-74v150Zm0 342 76-74-76-76v150Zm194-181-50-51q-6-6-6-14t6-14l50-50q12-12 24.5-9t16.5 19q4 14 5.5 27t1.5 27q0 14-1.5 28t-5.5 28q-4 16-16.5 18.5T634-415Zm113 112q-7-7-9-18t3-20q15-32 23-67.5t8-71.5q0-36-8-71t-23-67q-5-10-3-21t10-19q14-14 31-10t25 23q18 39 27 80.5t9 84.5q0 43-9.5 84T804-317q-8 19-25.5 23.5T747-303Z" />
-    </group>
+    <path
+        android:fillColor="@android:color/black"
+        android:pathData="M360,880L360,576L176,760L120,704L344,480L120,256L176,200L360,384L360,80L400,80L628,308L456,480L628,652L400,880L360,880ZM440,384L516,308L440,234L440,384ZM440,726L516,652L440,576L440,726ZM662,574L570,480L662,388Q671,410 676.5,433Q682,456 682,480Q682,504 676.5,527.5Q671,551 662,574ZM780,688L730,640Q750,603 761,562.5Q772,522 772,480Q772,438 761,397.5Q750,357 730,320L780,270Q809,318 824.5,371Q840,424 840,480Q840,536 824.5,588.5Q809,641 780,688Z" />
 </vector>
