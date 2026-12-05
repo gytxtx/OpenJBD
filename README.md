@@ -68,7 +68,7 @@ OpenJBD 的取舍不同：
 | 参数写入 | 不提供用户可操作的参数写入、校准、阈值修改 | 包含保护参数、均衡、温度、电流、电压校准等设置页 |
 | OTA | 不支持 | 包含 OTA 页面和固件资产 |
 | 扫码 | 不支持 | 包含二维码扫描 |
-| UI | Material Components，底部三页导航 | 页面多，维护功能入口多 |
+| UI | Jetpack Compose Material 3，底部三页导航 | 页面多，维护功能入口多 |
 | 适用场景 | 日常快速查看电池状态 | 设备配置、维护、售后、升级 |
 
 说明：OpenJBD 为读取部分厂商扩展信息，会发送读取相关协议命令，包括进入/退出读取扩展信息所需的模式命令；但它不提供修改保护阈值、校准参数、开关功能或 OTA 的用户入口。
@@ -93,7 +93,7 @@ OpenJBD 当前声明的权限：
 ## 使用方法
 
 1. 打开 OpenJBD。
-2. 点击顶部栏左侧列表按钮。
+2. 在总览点击“选择设备”，或使用顶部栏左侧的蓝牙按钮。
 3. 在设备列表中选择 BMS。
 4. 回到“总览”页面查看实时状态。
 5. 切换到底部“参数”页面查看只读参数。
@@ -123,7 +123,7 @@ Android 13 及以上系统也可以在系统设置的“应用语言”中单独
 - `minSdk 23`
 - `targetSdk 36`
 - Hilt 2.60.1 (KSP)
-- Jetpack Compose M2 (build dependency)
+- Jetpack Compose Material 3（全部应用页面）
 - Material Components 1.10.0
 
 构建 debug APK：
@@ -160,14 +160,18 @@ GitHub Actions workflow 位于：
 
 ```text
 app/src/main/kotlin/com/gytxtx/openjbd/
-  MainActivity.kt                 主界面与底部导航 (Kotlin)
-  OverviewFragment.kt             实时总览 (Kotlin Fragment)
-  ParametersFragment.kt           只读参数页 (Kotlin Fragment)
-  SettingsFragment.kt             设置页 (Kotlin Fragment)
-  DeviceListActivity.kt           BLE 设备扫描与选择 (Kotlin)
+  MainActivity.kt                 主界面宿主与设备、设置操作
+  MainScreen.kt                   顶部栏与 Navigation Compose 底部导航
+  OverviewScreen.kt               实时总览 (Compose)
+  ParametersScreen.kt             只读参数页 (Compose)
+  SettingsScreen.kt               设置页 (Compose)
+  DeviceListActivity.kt           BLE 扫描、权限和设备选择结果
+  DeviceListScreen.kt             设备列表与下拉刷新 (Compose)
   DashboardActivity.kt            横屏大字 Dashboard (Kotlin)
-  AboutActivity.kt                关于页面 (Kotlin)
-  LicensesActivity.kt             开源许可证页 (Kotlin)
+  AboutActivity.kt                关于页面宿主与项目链接
+  AboutScreen.kt                  关于页面 (Compose)
+  LicensesActivity.kt             开源许可证页面宿主
+  LicensesScreen.kt               许可证列表与详情弹窗 (Compose)
   BmsConnectionManager.kt         BLE 连接、通知、轮询与自动重连 (Kotlin)
   AppSettings.kt                  设置存储 (Kotlin)
   SystemBars.kt                   系统栏工具 (Kotlin)
@@ -186,7 +190,8 @@ app/src/main/kotlin/com/gytxtx/openjbd/
 - **DI**: Hilt (`@Singleton`, `@HiltViewModel`, `@Inject constructor`)
 - **状态管理**: `BmsRepository` 暴露 `StateFlow<BmsUiState>`，替换旧的 `BmsStateStore` singleton
 - **连接状态**: 18 种状态，由 `ConnectionState` 枚举定义
-- **UI**: View-based（Fragment + Activity + XML 布局），Material Components 主题
+- **UI**: 全部应用页面使用 Jetpack Compose Material 3，三个主标签由 Navigation Compose 管理
+- **图标**: [Material Symbols Rounded](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web) 本地矢量资源。页面图标以 24 dp 为基准，导航未选中时用线框，选中时用实心。
 - **测试**: JUnit 4 + kotlinx-coroutines-test
 
 ## 当前限制
