@@ -29,10 +29,11 @@ class JbdFrameAssembler {
             val rawFrame = data.copyOfRange(cursor, cursor + frameLength)
             try {
                 frames.add(JbdFrame.parse(rawFrame))
+                cursor += frameLength
             } catch (_: JbdParseException) {
-                // Drop malformed bytes and continue looking for the next frame.
+                // A bad length can overlap the next valid header.
+                cursor++
             }
-            cursor += frameLength
         }
         buffer.reset()
         if (cursor < data.size) {

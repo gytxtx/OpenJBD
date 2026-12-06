@@ -30,4 +30,16 @@ class JbdFrameAssemblerTest {
         assertEquals(JbdCommands.CMD_BASIC_INFO.toInt() and 0xFF, frames[0].command)
         assertEquals(JbdCommands.CMD_CELL_VOLTAGE.toInt() and 0xFF, frames[1].command)
     }
+
+    @Test
+    fun append_preservesValidFrameOverlappingInvalidLength() {
+        val assembler = JbdFrameAssembler()
+        val prefix = byteArrayOf(0xDD.toByte(), 0x04, 0, 4)
+        val valid = JbdFrameTest.responseFrame(JbdCommands.CMD_CELL_VOLTAGE, 0, byteArrayOf(0x0C, 0xE4.toByte()))
+
+        val frames = assembler.append(prefix + valid)
+
+        assertEquals(1, frames.size)
+        assertEquals(0x04, frames.single().command)
+    }
 }

@@ -78,6 +78,7 @@ class BmsConnectionManager @Inject constructor(
         if (writeInFlight) {
             failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_write_timeout))
         } else {
+            frameAssembler.reset()
             failCommand(request, responseTimedOut = true)
         }
     }

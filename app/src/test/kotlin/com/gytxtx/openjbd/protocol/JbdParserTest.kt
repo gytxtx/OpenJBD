@@ -240,6 +240,32 @@ class JbdParserTest {
         assertFalse(info.dischargeEnabled)
     }
 
+    @Test(expected = JbdParseException::class)
+    fun parseBasicInfo_rejectsMissingTemperature() {
+        val payload = ByteArray(23)
+        payload[22] = 1
+        JbdParser.parseBasicInfo(JbdFrame.parse(JbdFrameTest.responseFrame(JbdCommands.CMD_BASIC_INFO, 0, payload)))
+    }
+
+    @Test(expected = JbdParseException::class)
+    fun parseCellVoltages_rejectsAnEmptyPayload() {
+        val frame = JbdFrame.parse(JbdFrameTest.responseFrame(JbdCommands.CMD_CELL_VOLTAGE, 0, byteArrayOf()))
+        JbdParser.parseCellVoltages(frame)
+    }
+
+    @Test
+    fun parseBasicInfo_doesNotRepeatBalanceBitsBeyond32Cells() {
+        val payload = ByteArray(23)
+        payload[14] = 1
+        payload[21] = 33
+        val info = JbdParser.parseBasicInfo(
+            JbdFrame.parse(JbdFrameTest.responseFrame(JbdCommands.CMD_BASIC_INFO, 0, payload))
+        )
+
+        assertTrue(info.balanceStates[24])
+        assertFalse(info.balanceStates[32])
+    }
+
     companion object {
         private fun putU16(data: ByteArray, offset: Int, value: Int) {
             data[offset] = ((value shr 8) and 0xFF).toByte()
