@@ -77,7 +77,9 @@ internal fun DashboardScreen(snapshot: BmsUiState, onBack: () -> Unit) {
     val info = snapshot.basicInfo
     val voltages = snapshot.cellVoltages?.takeIf { info != null && it.cells.isNotEmpty() }
     val state = snapshot.connectionState
+    val telemetryIssue = snapshot.telemetryIssue()
     val status = when {
+        telemetryIssue != null -> telemetryIssue
         snapshot.connected && info != null && state != ConnectionState.PARSE_ERROR ->
             stringResource(R.string.dashboard_live)
         !snapshot.status.isNullOrEmpty() -> snapshot.status
@@ -85,6 +87,7 @@ internal fun DashboardScreen(snapshot: BmsUiState, onBack: () -> Unit) {
         else -> stringResource(R.string.dashboard_waiting_data)
     }
     val statusTone = when {
+        telemetryIssue != null -> BadgeTone.Alert
         snapshot.connected && info != null && state != ConnectionState.PARSE_ERROR -> BadgeTone.Positive
         state in dashboardConnectingStates -> BadgeTone.Accent
         state != ConnectionState.DISCONNECTED && !snapshot.connected -> BadgeTone.Alert

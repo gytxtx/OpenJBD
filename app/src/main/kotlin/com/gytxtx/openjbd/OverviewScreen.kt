@@ -295,12 +295,13 @@ private val connectingStates = setOf(
 @Composable
 private fun ConnectionCard(snapshot: BmsUiState, onCancelReconnect: () -> Unit) {
     val state = snapshot.connectionState
+    val telemetryIssue = snapshot.telemetryIssue()
     val (label, icon, tone) = when {
         state == ConnectionState.WAITING_RECONNECT ->
             Triple(R.string.reconnect_banner_title, R.drawable.ic_sync_24, BadgeTone.Accent)
         state in connectingStates ->
             Triple(R.string.connection_connecting, R.drawable.ic_bluetooth_searching_24, BadgeTone.Accent)
-        state == ConnectionState.PARSE_ERROR ->
+        state == ConnectionState.PARSE_ERROR || telemetryIssue != null ->
             Triple(R.string.connection_issue, R.drawable.ic_info_24, BadgeTone.Alert)
         snapshot.connected ->
             Triple(R.string.connection_connected, R.drawable.ic_bluetooth_connected_24, BadgeTone.Positive)
@@ -310,9 +311,12 @@ private fun ConnectionCard(snapshot: BmsUiState, onCancelReconnect: () -> Unit) 
     }
     val (background, foreground) = tone.colors()
     val status = snapshot.status?.takeIf { it.isNotBlank() }
-    val detail = if (state == ConnectionState.PARSE_ERROR && snapshot.basicInfo != null) {
-        listOfNotNull(status, stringResource(R.string.showing_last_readings)).joinToString("\n")
-    } else status
+    val detail = when {
+        state == ConnectionState.PARSE_ERROR && snapshot.basicInfo != null ->
+            listOfNotNull(status, stringResource(R.string.showing_last_readings)).joinToString("\n")
+        telemetryIssue != null -> telemetryIssue
+        else -> status
+    }
     Surface(
         modifier = Modifier.fillMaxWidth().animateContentSize(OpenJbdMotion.resize),
         shape = MaterialTheme.shapes.large,

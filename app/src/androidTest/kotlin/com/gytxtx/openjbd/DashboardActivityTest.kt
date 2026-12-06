@@ -69,6 +69,20 @@ class DashboardActivityTest {
         compose.onNodeWithText(activity.getString(R.string.protection_none)).assertIsDisplayed()
 
         compose.runOnIdle {
+            val live = activity.repository.getSnapshot()
+            activity.repository.update(live.withStaleCellVoltages())
+        }
+        compose.onNodeWithText(activity.getString(R.string.status_cell_readings_stale)).assert(polite)
+        compose.onNodeWithText(activity.getString(R.string.dashboard_live)).assertDoesNotExist()
+        assertMetricFits(activity.getString(R.string.format_value_voltage_2, 52.34))
+
+        compose.runOnIdle {
+            val stale = activity.repository.getSnapshot()
+            activity.repository.update(stale.withCellVoltages(cellVoltages, stale.status))
+        }
+        compose.onNodeWithText(activity.getString(R.string.dashboard_live)).assert(polite)
+
+        compose.runOnIdle {
             activity.repository.update(BmsUiState.disconnected(null, null, disconnected))
         }
 

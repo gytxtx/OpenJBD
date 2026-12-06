@@ -177,6 +177,7 @@ private fun parameterStatus(snapshot: BmsUiState): String? {
             val error = detail ?: stringResource(R.string.connection_issue)
             if (snapshot.basicInfo != null) "$error\n${stringResource(R.string.showing_last_readings)}" else error
         }
+        snapshot.basicInfoStale -> stringResource(R.string.status_basic_readings_stale)
         snapshot.basicInfo != null -> null
         detail != null -> detail
         snapshot.connected -> stringResource(R.string.status_ready_reading)

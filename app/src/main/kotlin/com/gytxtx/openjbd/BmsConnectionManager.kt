@@ -74,11 +74,11 @@ class BmsConnectionManager @Inject constructor(
     }
 
     private val commandTimeoutRunnable = Runnable {
-        if (currentCommand == null) return@Runnable
+        val request = currentCommand ?: return@Runnable
         if (writeInFlight) {
             failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_write_timeout))
         } else {
-            completeCurrentCommand()
+            failCommand(request)
         }
     }
 
@@ -213,7 +213,7 @@ class BmsConnectionManager @Inject constructor(
         if (!writeInFlight) return
         writeInFlight = false
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            completeCurrentCommand()
+            failCommand(request)
             return
         }
         val response = pendingResponse
@@ -385,7 +385,7 @@ class BmsConnectionManager @Inject constructor(
             failConnection(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required))
             return
         }
-        if (!started) completeCurrentCommand()
+        if (!started) failCommand(request)
     }
 
     private fun handleIncoming(value: ByteArray) {
@@ -414,9 +414,23 @@ class BmsConnectionManager @Inject constructor(
                 else -> handleDeviceInfoFrame(frame)
             }
         } catch (error: JbdParseException) {
+            markTelemetryStale(request)
             updateState { it.withConnectionState(ConnectionState.PARSE_ERROR, connected, getString(R.string.status_parse_error, error.message)) }
         }
         completeCurrentCommand()
+    }
+
+    private fun failCommand(request: CommandRequest) {
+        markTelemetryStale(request)
+        completeCurrentCommand()
+    }
+
+    private fun markTelemetryStale(request: CommandRequest) {
+        when (request.kind) {
+            CommandKind.BASIC_INFO -> updateState { it.withStaleBasicInfo() }
+            CommandKind.CELL_VOLTAGES -> updateState { it.withStaleCellVoltages() }
+            else -> Unit
+        }
     }
 
     @Throws(JbdParseException::class)

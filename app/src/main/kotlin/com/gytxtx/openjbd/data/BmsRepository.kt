@@ -34,7 +34,9 @@ data class BmsUiState(
     // is bumped by every with* mutation so that re-emissions always propagate (refreshLocalizedStatus
     // depends on it to re-emit even when nothing else changed). Never remove it without replacing
     // that mechanism.
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val basicInfoStale: Boolean = false,
+    val cellVoltagesStale: Boolean = false
 ) {
     fun withConnectionState(
         connectionState: ConnectionState,
@@ -50,15 +52,23 @@ data class BmsUiState(
     fun withBasicInfo(info: JbdBasicInfo?, status: String?): BmsUiState = copy(
         connectionState = ConnectionState.READING,
         basicInfo = info,
+        basicInfoStale = false,
         status = status,
         updatedAtMillis = System.currentTimeMillis()
     )
 
     fun withCellVoltages(voltages: JbdCellVoltages?, status: String?): BmsUiState = copy(
         cellVoltages = voltages,
+        cellVoltagesStale = false,
         status = status,
         updatedAtMillis = System.currentTimeMillis()
     )
+
+    fun withStaleBasicInfo(): BmsUiState =
+        if (basicInfoStale) this else copy(basicInfoStale = true, updatedAtMillis = System.currentTimeMillis())
+
+    fun withStaleCellVoltages(): BmsUiState =
+        if (cellVoltagesStale) this else copy(cellVoltagesStale = true, updatedAtMillis = System.currentTimeMillis())
 
     fun withDeviceInfo(info: JbdDeviceInfo?, status: String?): BmsUiState = copy(
         deviceInfo = info,

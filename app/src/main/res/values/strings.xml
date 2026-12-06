@@ -85,6 +85,9 @@
     <string name="status_connect_timeout">Timed out while connecting to the BMS</string>
     <string name="status_discovery_timeout">Timed out while discovering BMS services</string>
     <string name="status_notifications_timeout">Timed out while enabling BMS notifications</string>
+    <string name="status_all_readings_stale">No fresh BMS readings</string>
+    <string name="status_basic_readings_stale">No fresh BMS summary readings</string>
+    <string name="status_cell_readings_stale">No fresh cell voltages</string>
     <string name="status_write_timeout">Timed out waiting for the Bluetooth write</string>
     <string name="status_connection_lost">Connection lost.</string>
     <string name="status_reconnecting">%1$s Reconnecting in %2$d seconds…</string>

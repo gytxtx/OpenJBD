@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gytxtx.openjbd.data.BmsUiState
 
 internal val PageGutter = 20.dp
 internal val SegmentGap = 3.dp
@@ -426,4 +427,12 @@ internal fun SignalIllustration(@DrawableRes icon: Int, size: Dp) {
         }
         IconTile(icon, Modifier.size(size * 0.5f), colors.primaryContainer, colors.onPrimaryContainer, CircleShape, size * 0.24f)
     }
+}
+
+@Composable
+internal fun BmsUiState.telemetryIssue(): String? = when {
+    basicInfoStale && cellVoltagesStale -> stringResource(R.string.status_all_readings_stale)
+    basicInfoStale -> stringResource(R.string.status_basic_readings_stale)
+    cellVoltagesStale -> stringResource(R.string.status_cell_readings_stale)
+    else -> null
 }
