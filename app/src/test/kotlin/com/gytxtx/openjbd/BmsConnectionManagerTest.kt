@@ -2,6 +2,7 @@ package com.gytxtx.openjbd
 
 import com.gytxtx.openjbd.protocol.JbdFrame
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,25 @@ class BmsConnectionManagerTest {
                 0xFE.toByte(), 0x8A.toByte(), 0x77
             ),
             ratings.command
+        )
+    }
+
+    @Test
+    fun discardingOptionalReadsKeepsFactoryCloseAndRegularTelemetry() {
+        val queue = ArrayDeque<BmsConnectionManager.CommandRequest>()
+        BmsConnectionManager.enqueuePollCycle(queue, includeExtendedInfo = true)
+        BmsConnectionManager.enqueuePollCycle(queue, includeExtendedInfo = false)
+        repeat(4) { queue.removeFirst() } // Initial readings, factory open, and one optional read.
+
+        BmsConnectionManager.discardOptionalReads(queue)
+
+        assertEquals(
+            listOf(
+                BmsConnectionManager.CommandKind.CLOSE_FACTORY_MODE,
+                BmsConnectionManager.CommandKind.BASIC_INFO,
+                BmsConnectionManager.CommandKind.CELL_VOLTAGES
+            ),
+            queue.map { it.kind }
         )
     }
 

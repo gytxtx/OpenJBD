@@ -16,9 +16,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.gytxtx.openjbd.ble.BleConstants
 import com.gytxtx.openjbd.ble.GattSession
 import com.gytxtx.openjbd.data.BmsRepository
@@ -40,7 +43,7 @@ import javax.inject.Singleton
 class BmsConnectionManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val repository: BmsRepository
-) {
+) : DefaultLifecycleObserver {
     // All session and command state is confined to the main looper.
     private val handler = Handler(Looper.getMainLooper())
     private val session = GattSession<BluetoothGatt>(
@@ -57,6 +60,7 @@ class BmsConnectionManager @Inject constructor(
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
     private var connected = false
     private var notificationsEnabled = false
+    private var pollingActive = false
     private var pendingResponse: JbdFrame? = null
     private var currentCommand: CommandRequest? = null
     private var connectedDeviceName: String? = null
@@ -71,11 +75,10 @@ class BmsConnectionManager @Inject constructor(
     internal var refreshIntervalMs = 2000L
         private set
     private var extendedInfoRequested = false
+    private var extendedReadDeadlineMillis: Long? = null
 
     private val pollRunnable = Runnable {
-        if (!notificationsEnabled || currentCommand != null || commandQueue.isNotEmpty()) {
-            return@Runnable
-        }
+        if (!canPoll()) return@Runnable
         enqueuePollCycle(commandQueue, includeExtendedInfo = !extendedInfoRequested)
         extendedInfoRequested = true
         drainCommandQueue()
@@ -230,7 +233,8 @@ class BmsConnectionManager @Inject constructor(
         if (response != null) {
             processResponse(request, response)
         } else {
-            session.awaitResponse()
+            val remaining = if (request.kind.isOptionalRead) extendedReadTimeLeft() else null
+            session.awaitResponse(remaining ?: COMMAND_TIMEOUT_MS)
         }
     }
 
@@ -270,10 +274,23 @@ class BmsConnectionManager @Inject constructor(
         val interval = maxOf(1000L, intervalMs)
         if (refreshIntervalMs == interval) return
         refreshIntervalMs = interval
-        if (notificationsEnabled && currentCommand == null && commandQueue.isEmpty()) {
-            handler.removeCallbacks(pollRunnable)
-            handler.post(pollRunnable)
+        schedulePoll(0L)
+    }
+
+    override fun onStart(owner: LifecycleOwner) {
+        pollingActive = true
+        if (notificationsEnabled) {
+            updateState { state ->
+                val basic = if (state.basicInfo == null) state else state.withStaleBasicInfo()
+                if (basic.cellVoltages == null) basic else basic.withStaleCellVoltages()
+            }
         }
+        schedulePoll(0L)
+    }
+
+    override fun onStop(owner: LifecycleOwner) {
+        pollingActive = false
+        handler.removeCallbacks(pollRunnable)
     }
 
     @MainThread
@@ -370,6 +387,7 @@ class BmsConnectionManager @Inject constructor(
         connected = false
         notificationsEnabled = false
         extendedInfoRequested = false
+        extendedReadDeadlineMillis = null
         pendingResponse = null
         currentCommand = null
         commandQueue.clear()
@@ -408,17 +426,32 @@ class BmsConnectionManager @Inject constructor(
         notificationsEnabled = true
         reconnectAttempts = 0
         updateStatus(ConnectionState.READY, true, message(R.string.status_ready_reading))
-        handler.removeCallbacks(pollRunnable); handler.postDelayed(pollRunnable, 500L)
+        schedulePoll(500L)
     }
+
+    private fun canPoll(): Boolean =
+        pollingActive && notificationsEnabled && currentCommand == null && commandQueue.isEmpty()
+
+    private fun schedulePoll(delayMillis: Long) {
+        if (!canPoll()) return
+        handler.removeCallbacks(pollRunnable)
+        handler.postDelayed(pollRunnable, delayMillis)
+    }
+
+    private fun extendedReadTimeLeft(): Long? =
+        extendedReadDeadlineMillis?.let { (it - SystemClock.uptimeMillis()).coerceAtLeast(0L) }
 
     private fun drainCommandQueue() {
         if (!notificationsEnabled || currentCommand != null) return
+        if (extendedReadTimeLeft() == 0L) {
+            discardOptionalReads(commandQueue)
+            extendedReadDeadlineMillis = null
+        }
         val request = commandQueue.pollFirst()
         if (request != null) {
             sendCommand(request)
         } else {
-            handler.removeCallbacks(pollRunnable)
-            handler.postDelayed(pollRunnable, refreshIntervalMs)
+            schedulePoll(refreshIntervalMs)
         }
     }
 
@@ -478,6 +511,11 @@ class BmsConnectionManager @Inject constructor(
                         failCommand(request)
                         return
                     }
+                    extendedReadDeadlineMillis = if (request.kind == CommandKind.FACTORY_MODE) {
+                        SystemClock.uptimeMillis() + EXTENDED_READ_BUDGET_MS
+                    } else {
+                        null
+                    }
                 }
                 else -> handleDeviceInfoFrame(request.kind, frame)
             }
@@ -494,9 +532,7 @@ class BmsConnectionManager @Inject constructor(
             CommandKind.FACTORY_MODE -> {
                 // An acknowledged write with no response may have opened factory mode.
                 // Keep the close command in this case, but skip the optional reads.
-                while (commandQueue.peekFirst()?.kind?.let { it != CommandKind.CLOSE_FACTORY_MODE } == true) {
-                    commandQueue.removeFirst()
-                }
+                discardOptionalReads(commandQueue)
                 if (!responseTimedOut && commandQueue.peekFirst()?.kind == CommandKind.CLOSE_FACTORY_MODE) {
                     commandQueue.removeFirst()
                 }
@@ -616,7 +652,11 @@ class BmsConnectionManager @Inject constructor(
     private fun updateState(transform: (BmsUiState) -> BmsUiState) =
         repository.update(transform(repository.getSnapshot()))
 
-    internal enum class CommandKind { BASIC_INFO, CELL_VOLTAGES, FACTORY_MODE, CLOSE_FACTORY_MODE, SERIAL_NUMBER, BARCODE, MANUFACTURER, BATTERY_MODEL, EXT_RATINGS, EXT_BMS_ADDRESS, EXT_BMS_MODEL }
+    internal enum class CommandKind(val isOptionalRead: Boolean = false) {
+        BASIC_INFO, CELL_VOLTAGES, FACTORY_MODE, CLOSE_FACTORY_MODE,
+        SERIAL_NUMBER(true), BARCODE(true), MANUFACTURER(true), BATTERY_MODEL(true),
+        EXT_RATINGS(true), EXT_BMS_ADDRESS(true), EXT_BMS_MODEL(true)
+    }
 
     internal class CommandRequest(
         private val responseCommand: Byte,
@@ -644,9 +684,16 @@ class BmsConnectionManager @Inject constructor(
         private const val AUTO_RECONNECT_MAX_DELAY_MS = 30000L
         private const val SETUP_TIMEOUT_MS = 10_000L
         private const val COMMAND_TIMEOUT_MS = 2200L
+        private const val EXTENDED_READ_BUDGET_MS = 3000L
         private const val EXT_RATINGS_START = 117
         private const val EXT_BMS_ADDRESS_START = 170
         private const val EXT_BMS_MODEL_START = 176
+
+        internal fun discardOptionalReads(commandQueue: ArrayDeque<CommandRequest>) {
+            while (commandQueue.peekFirst()?.kind?.isOptionalRead == true) {
+                commandQueue.removeFirst()
+            }
+        }
 
         internal fun enqueuePollCycle(commandQueue: ArrayDeque<CommandRequest>, includeExtendedInfo: Boolean) {
             commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BASIC_INFO, CommandKind.BASIC_INFO))

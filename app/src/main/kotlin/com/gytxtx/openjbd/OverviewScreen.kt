@@ -70,7 +70,6 @@ private const val PROTECTION_PREVIEW_LIMIT = 2
 
 private class OverviewSection(
     val key: String = "summary",
-    val fullWidth: Boolean = false,
     val content: @Composable () -> Unit
 )
 
@@ -99,8 +98,15 @@ internal fun OverviewScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pageWidthDp = pageMeasure(maxWidth)
-        // The header and the prompt keep the full measure; only telemetry splits into panels.
         val pageColumns = if (showTelemetry) contentColumns(pageWidthDp) else 1
+        val grid = cellView == AppSettings.VALUE_CELL_GRID
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val cellWidth = minOf(pageWidthDp, maxWidth) - PageGutter * 2
+        val cellColumns = when {
+            grid -> columnsFor(cellWidth, 6, 150.dp * fontScale + 8.dp)
+            pageColumns > 1 -> columnsFor(cellWidth, 3, 240.dp * fontScale)
+            else -> 1
+        }
         val sections = mutableListOf<OverviewSection>()
         if (showConnection) {
             sections += OverviewSection {
@@ -111,9 +117,10 @@ internal fun OverviewScreen(
                             val hasMore = protectionReasons.size > PROTECTION_PREVIEW_LIMIT ||
                                 (protectionReasons.isNotEmpty() && hasUnknownProtection)
                             ProtectionNotice(protectionReasons, hasMore) {
-                                val statusRow = packRows(sections, pageColumns)
-                                    .indexOfFirst { row -> row.any { it.key == "status" } }
-                                if (statusRow >= 0) scope.launch { listState.animateScrollToItem(statusRow) }
+                                val statusIndex = sections.indexOfFirst { it.key == "status" }
+                                if (statusIndex >= 0) {
+                                    scope.launch { listState.animateScrollToItem(statusIndex / pageColumns) }
+                                }
                             }
                         }
                         ChargeCard(info)
@@ -134,38 +141,31 @@ internal fun OverviewScreen(
             }
             sections += OverviewSection("pack") { PackCard(info) }
             sections += OverviewSection("temperature") { TemperatureCard(info) }
-            if (pageColumns == 1) {
-                sections += OverviewSection("cell-heading") {
-                    ListSectionHeading(R.string.cell_voltages_title, Modifier.padding(start = 4.dp, top = 4.dp))
-                }
-                if (voltages == null) {
-                    sections += OverviewSection("empty-cells") {
-                        Text(
-                            stringResource(R.string.empty_cells),
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    sections += OverviewSection("cell-summary") { CellSummary(voltages) }
-                    if (cellView == AppSettings.VALUE_CELL_GRID) {
-                        sections += OverviewSection("cell-grid") {
-                            CellVoltageGrid(voltages, info?.balanceStates)
-                        }
-                    } else {
-                        voltages.cells.forEachIndexed { index, voltage ->
-                            sections += OverviewSection("cell-$index") {
-                                CellVoltage(index, voltage, voltages, info?.balanceStates?.getOrNull(index) == true)
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().pageWidth(pageWidthDp),
+            state = listState,
+            contentPadding = PaddingValues(start = PageGutter, top = 8.dp, end = PageGutter, bottom = 24.dp),
+            verticalArrangement = if (showPrompt) Arrangement.Center else Arrangement.Top
+        ) {
+            sections.chunked(pageColumns).forEach { row ->
+                item(row.first().key) {
+                    ResponsivePanels(
+                        columns = pageColumns,
+                        panels = row.map { section ->
+                            @Composable {
+                                Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), content = { section.content() })
                             }
                         }
-                    }
+                    )
                 }
-            } else {
-                // The heading travels with its readings; the block spans the page so it can flow wide.
-                sections += OverviewSection("cells", fullWidth = true) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            }
+            if (showTelemetry) {
+                item("cell-heading") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         ListSectionHeading(R.string.cell_voltages_title, Modifier.padding(start = 4.dp, top = 4.dp))
                         if (voltages == null) {
                             Text(
@@ -177,56 +177,21 @@ internal fun OverviewScreen(
                             )
                         } else {
                             CellSummary(voltages)
-                            CellReadings(cellView, voltages, info?.balanceStates)
                         }
+                    }
+                }
+                if (voltages != null) {
+                    items(
+                        count = (voltages.cells.size + cellColumns - 1) / cellColumns,
+                        key = { row -> "cell-${row * cellColumns}" },
+                        contentType = { cellView }
+                    ) { row ->
+                        CellReadingRow(voltages, info?.balanceStates, row * cellColumns, cellColumns, grid)
                     }
                 }
             }
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().pageWidth(pageWidthDp),
-            state = listState,
-            contentPadding = PaddingValues(start = PageGutter, top = 8.dp, end = PageGutter, bottom = 24.dp),
-            verticalArrangement = if (showPrompt) Arrangement.Center else Arrangement.Top
-        ) {
-            packRows(sections, pageColumns).forEach { row ->
-                item(row.first().key) {
-                    ResponsivePanels(
-                        columns = if (row.size == 1 && row.first().fullWidth) 1 else pageColumns,
-                        panels = row.map { section ->
-                            @Composable {
-                                Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), content = { section.content() })
-                            }
-                        }
-                    )
-                }
-            }
-        }
     }
-}
-
-/** Sections grouped into grid rows; a full-width section always starts a row of its own. */
-private fun packRows(sections: List<OverviewSection>, columns: Int): List<List<OverviewSection>> {
-    if (columns <= 1) return sections.map { listOf(it) }
-    val rows = mutableListOf<List<OverviewSection>>()
-    val current = mutableListOf<OverviewSection>()
-    sections.forEach { section ->
-        if (section.fullWidth) {
-            if (current.isNotEmpty()) {
-                rows += current.toList()
-                current.clear()
-            }
-            rows += listOf(section)
-            return@forEach
-        }
-        if (current.size == columns) {
-            rows += current.toList()
-            current.clear()
-        }
-        current += section
-    }
-    if (current.isNotEmpty()) rows += current.toList()
-    return rows
 }
 
 @Composable
@@ -784,89 +749,40 @@ private fun CellVoltage(
 }
 
 @Composable
-private fun CellVoltageGrid(voltages: JbdCellVoltages, balanceStates: BooleanArray?, modifier: Modifier = Modifier) {
-    val spacing = 8.dp
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        CellVoltageGridRows(voltages, balanceStates, cellGridColumns(maxWidth, spacing), spacing)
-    }
-}
-
-@Composable
-private fun cellGridColumns(width: Dp, spacing: Dp): Int {
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    return columnsFor(width, 6, 150.dp * fontScale + spacing)
-}
-
-@Composable
-private fun CellVoltageGridRows(
+private fun CellReadingRow(
     voltages: JbdCellVoltages,
     balanceStates: BooleanArray?,
+    start: Int,
     columns: Int,
-    spacing: Dp
+    grid: Boolean
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
-        voltages.cells.chunked(columns).forEachIndexed { rowIndex, row ->
-            Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(spacing)
-            ) {
-                row.forEachIndexed { columnIndex, voltage ->
-                    val index = rowIndex * columns + columnIndex
-                    CellVoltageGridTile(
-                        index = index,
-                        voltage = voltage,
-                        voltages = voltages,
-                        balancing = balanceStates?.getOrNull(index) == true,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
-                }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+    val end = minOf(start + columns, voltages.cells.size)
+    val bottom = when {
+        end == voltages.cells.size -> 12.dp
+        grid -> 8.dp
+        columns == 1 -> 12.dp
+        else -> 2.dp
+    }
+    val rowModifier = Modifier.fillMaxWidth().padding(bottom = bottom)
+    Row(
+        if (grid && columns > 1) rowModifier.height(IntrinsicSize.Min) else rowModifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for (index in start until end) {
+            val voltage = voltages.cells[index]
+            val balancing = balanceStates?.getOrNull(index) == true
+            if (grid) {
+                val tileModifier = Modifier.weight(1f)
+                CellVoltageGridTile(
+                    index, voltage, voltages, balancing,
+                    if (columns > 1) tileModifier.fillMaxHeight() else tileModifier
+                )
+            } else {
+                CellVoltage(index, voltage, voltages, balancing, Modifier.weight(1f))
             }
         }
+        repeat(columns - (end - start)) { Spacer(Modifier.weight(1f)) }
     }
-}
-
-/** Wide pages keep their own scroll position, so cell readings arrive as chunked rows instead. */
-@Composable
-private fun CellReadings(
-    cellView: String,
-    voltages: JbdCellVoltages,
-    balanceStates: BooleanArray?
-) {
-    val spacing = 8.dp
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (cellView == AppSettings.VALUE_CELL_GRID) {
-            CellVoltageGridRows(voltages, balanceStates, cellGridColumns(maxWidth, spacing), spacing)
-        } else {
-            val columns = cellListColumns(maxWidth)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                voltages.cells.chunked(columns).forEachIndexed { rowIndex, row ->
-                    Row(
-                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(spacing)
-                    ) {
-                        row.forEachIndexed { columnIndex, voltage ->
-                            val index = rowIndex * columns + columnIndex
-                            CellVoltage(
-                                index = index,
-                                voltage = voltage,
-                                voltages = voltages,
-                                balancing = balanceStates?.getOrNull(index) == true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun cellListColumns(width: Dp): Int {
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    return columnsFor(width, 3, 240.dp * fontScale)
 }
 
 @Composable

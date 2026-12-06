@@ -238,6 +238,48 @@ class OverviewActivityTest {
     }
 
     @Test
+    fun overviewComposesCellRowsOnlyNearTheViewport() {
+        val activity = compose.activity
+        val prefs = AppSettings.prefs(activity)
+        val savedCellView = prefs.getString(AppSettings.PREF_CELL_VIEW, null)
+        val cellCount = 96
+        val live = BmsUiState.withConnectionState(
+            ConnectionState.READING, true, "JBD", null, activity.getString(R.string.status_ready_reading),
+            sampleBmsBasicInfo(), JbdCellVoltages(List(cellCount) { 3.3f + it * 0.001f })
+        )
+        val compact = DpSize(420.dp, 800.dp)
+        val expanded = DpSize(1280.dp, 800.dp)
+        val first = hasText(activity.getString(R.string.cell_label, 1))
+        val last = hasText(activity.getString(R.string.cell_label, cellCount))
+        val list = compose.onNode(hasScrollAction())
+        try {
+            for ((size, view) in listOf(
+                compact to AppSettings.VALUE_CELL_GRID,
+                expanded to AppSettings.VALUE_CELL_GRID,
+                expanded to AppSettings.VALUE_CELL_LIST
+            )) {
+                compose.runOnUiThread {
+                    prefs.edit().putString(AppSettings.PREF_CELL_VIEW, view).apply()
+                    activity.setContent {
+                        DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) {
+                            OpenJbdTheme { OverviewScreen(live, {}, {}) }
+                        }
+                    }
+                }
+                list.performScrollToNode(first)
+                compose.onNode(first).assertIsDisplayed()
+                compose.onNode(last).assertDoesNotExist()
+                list.performScrollToNode(last)
+                compose.onNode(last).assertIsDisplayed()
+            }
+        } finally {
+            compose.runOnUiThread {
+                prefs.edit().putString(AppSettings.PREF_CELL_VIEW, savedCellView).apply()
+            }
+        }
+    }
+
+    @Test
     fun expandedOverviewPlacesReadingsAndCellsSideBySide() {
         val activity = compose.activity
         val info = sampleBmsBasicInfo((1 shl 1) or (1 shl 9) or (1 shl 10) or (1 shl 15))

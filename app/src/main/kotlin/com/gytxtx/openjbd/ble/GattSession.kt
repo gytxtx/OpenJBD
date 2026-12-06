@@ -24,9 +24,9 @@ internal class GattSession<Gatt : Any>(
         scheduleDeadline()
     }
 
-    fun awaitResponse() {
+    fun awaitResponse(maxDelayMs: Long = commandTimeoutMs) {
         waitingForWrite = false
-        scheduleDeadline()
+        scheduleDeadline(minOf(commandTimeoutMs, maxDelayMs))
     }
 
     fun clearCommand() {
@@ -41,8 +41,8 @@ internal class GattSession<Gatt : Any>(
         return previous
     }
 
-    private fun scheduleDeadline() {
+    private fun scheduleDeadline(delayMs: Long = commandTimeoutMs) {
         removeCallbacks(commandDeadline)
-        postDelayed(commandDeadline, commandTimeoutMs)
+        postDelayed(commandDeadline, delayMs)
     }
 }

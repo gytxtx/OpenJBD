@@ -57,6 +57,19 @@ class GattSessionTest {
     }
 
     @Test
+    fun optionalReadUsesRemainingResponseBudgetAfterWriteAcknowledgement() {
+        session.startWrite()
+        assertEquals(listOf(2200L), deadlines.values.toList())
+
+        now = 650
+        session.awaitResponse(maxDelayMs = 350)
+
+        assertEquals(listOf(1000L), deadlines.values.toList())
+        deadlines.keys.single().run()
+        assertEquals(listOf(false), expired)
+    }
+
+    @Test
     fun disconnectClearsDeadlineAndQueuedCallbacks() {
         val connection = Any()
         session.current = connection
