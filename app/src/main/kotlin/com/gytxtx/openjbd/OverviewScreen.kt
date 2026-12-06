@@ -891,12 +891,18 @@ private fun CellVoltageGridTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                stringResource(R.string.format_value_voltage_3, voltage),
-                style = MaterialTheme.typography.titleMedium.tabular,
-                maxLines = 1
-            )
-            CellBadges(highlight, balancing)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.format_value_voltage_3, voltage),
+                    style = MaterialTheme.typography.titleMedium.tabular,
+                    maxLines = 1
+                )
+                CellExtremeBadge(highlight)
+            }
+            if (balancing) CellBalanceBadge()
             TelemetryProgress(
                 highlight.fraction, highlight.color, colors.surfaceVariant,
                 Modifier.clearAndSetSemantics {}, thickness = 4.dp
@@ -938,10 +944,22 @@ private fun CellBadges(highlight: CellHighlight, balancing: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (highlight.isHigh) CellBadge(R.string.cell_badge_max_short, R.string.cell_badge_max, BadgeTone.Accent)
-        if (highlight.isLow) CellBadge(R.string.cell_badge_min_short, R.string.cell_badge_min, BadgeTone.Neutral)
-        if (balancing) CellBadge(R.string.cell_badge_balance_short, R.string.cell_badge_balance, BadgeTone.Positive)
+        CellExtremeBadge(highlight)
+        if (balancing) CellBalanceBadge()
     }
+}
+
+@Composable
+private fun CellExtremeBadge(highlight: CellHighlight) {
+    when {
+        highlight.isHigh -> CellBadge(R.string.cell_badge_max_short, R.string.cell_badge_max, BadgeTone.Accent)
+        highlight.isLow -> CellBadge(R.string.cell_badge_min_short, R.string.cell_badge_min, BadgeTone.Neutral)
+    }
+}
+
+@Composable
+private fun CellBalanceBadge() {
+    CellBadge(R.string.cell_badge_balance_short, R.string.cell_badge_balance, BadgeTone.Positive)
 }
 
 @Composable

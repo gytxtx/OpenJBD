@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -295,6 +296,19 @@ class OverviewActivityTest {
         try {
             compose.runOnIdle {
                 prefs.edit().putString(AppSettings.PREF_CELL_VIEW, AppSettings.VALUE_CELL_GRID).apply()
+            }
+            val highlights = listOf(1 to R.string.cell_badge_min, 4 to R.string.cell_badge_max)
+            for ((cellNumber, badgeLabel) in highlights) {
+                val cell = hasText(activity.getString(R.string.cell_label, cellNumber))
+                list.performScrollToNode(cell)
+                val voltage = hasText(activity.getString(R.string.format_value_voltage_3, cells.cells[cellNumber - 1]))
+                val badge = hasText(activity.getString(badgeLabel))
+                val voltageBounds = compose.onNode(voltage and hasAnySibling(cell), useUnmergedTree = true)
+                    .assertIsDisplayed().getBoundsInRoot()
+                val badgeBounds = compose.onNode(badge and hasAnySibling(cell), useUnmergedTree = true)
+                    .assertIsDisplayed().getBoundsInRoot()
+                assertTrue(badgeBounds.left > voltageBounds.right)
+                assertTrue(badgeBounds.top < voltageBounds.bottom && voltageBounds.top < badgeBounds.bottom)
             }
             list.performScrollToNode(lastCell)
             compose.onNode(lastCell).assertIsDisplayed()
