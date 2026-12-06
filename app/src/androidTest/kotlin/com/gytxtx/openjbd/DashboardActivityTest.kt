@@ -2,9 +2,12 @@ package com.gytxtx.openjbd
 
 import android.content.res.Configuration
 import android.view.WindowManager
+import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
@@ -12,8 +15,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import com.gytxtx.openjbd.data.BmsUiState
 import com.gytxtx.openjbd.data.ConnectionState
 import com.gytxtx.openjbd.protocol.JbdCellVoltages
@@ -93,6 +99,31 @@ class DashboardActivityTest {
             assertEquals(Configuration.ORIENTATION_LANDSCAPE, activity.resources.configuration.orientation)
             assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
         }
+    }
+
+    @Test
+    fun narrowPortraitWindowKeepsMetricsAndProtectionReachable() {
+        val activity = compose.activity
+        val snapshot = BmsUiState.withConnectionState(
+            ConnectionState.READING, true, "JBD-PACK", "A4:C1:38:00:11:22", null,
+            sampleBmsBasicInfo(), JbdCellVoltages(listOf(3.264f, 3.278f))
+        )
+        compose.runOnUiThread {
+            activity.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 640.dp))) {
+                    DashboardScreen(snapshot, onBack = {})
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription(activity.getString(R.string.action_back)).assertIsDisplayed()
+        compose.onNodeWithText("A4:C1:38:00:11:22").assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.dashboard_live)).assertIsDisplayed()
+        val voltage = activity.getString(R.string.format_value_voltage_2, 52.34)
+        compose.onNodeWithText(voltage).performScrollTo()
+        assertMetricFits(voltage)
+        compose.onNodeWithText(activity.getString(R.string.protection_none)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.metric_temperature)).performScrollTo().assertIsDisplayed()
     }
 
     private fun assertMetricFits(value: String) {

@@ -10,6 +10,7 @@ import android.text.format.DateFormat
 import androidx.annotation.DimenRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -28,10 +29,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -113,34 +116,39 @@ internal fun DashboardScreen(snapshot: BmsUiState, onBack: () -> Unit) {
 
     DashboardTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier.fillMaxSize()
-                    .padding(start = horizontalPad, top = topPad, end = horizontalPad, bottom = bottomPad),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DashboardHeader(
-                    snapshot = snapshot,
-                    status = status,
-                    statusTone = statusTone,
-                    onBack = onBack
+            BoxWithConstraints(
+                Modifier.fillMaxSize().padding(
+                    start = horizontalPad, top = topPad, end = horizontalPad, bottom = bottomPad
                 )
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    DashboardPrimaryColumn(
-                        info = info,
-                        modifier = Modifier.weight(1.04f).fillMaxHeight()
-                    )
-                    DashboardElectricalColumn(
-                        info = info,
-                        modifier = Modifier.weight(0.96f).fillMaxHeight()
-                    )
-                    DashboardHealthColumn(
-                        info = info,
-                        voltages = voltages,
-                        modifier = Modifier.weight(1.22f).fillMaxHeight()
-                    )
+            ) {
+                val fontScale = LocalDensity.current.fontScale
+                val compact = maxWidth < 620.dp || maxHeight < 270.dp || maxWidth <= maxHeight || fontScale > 1.3f
+                if (compact) {
+                    val heightScale = fontScale.coerceAtLeast(1f)
+                    Column(
+                        modifier = Modifier.align(Alignment.TopCenter)
+                            .widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DashboardHeader(snapshot, status, statusTone, onBack, compact = true)
+                        DashboardPrimaryColumn(info, Modifier.fillMaxWidth().height(225.dp * heightScale))
+                        DashboardElectricalColumn(info, Modifier.fillMaxWidth().height(270.dp * heightScale))
+                        DashboardSafetyPanel(info, Modifier.fillMaxWidth().heightIn(min = 100.dp))
+                        DashboardCellsPanel(info, voltages, Modifier.fillMaxWidth().height(156.dp * heightScale))
+                        DashboardTemperaturePanel(info, Modifier.fillMaxWidth().height(104.dp * heightScale))
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DashboardHeader(snapshot, status, statusTone, onBack, compact = false)
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DashboardPrimaryColumn(info, Modifier.weight(1.04f).fillMaxHeight())
+                            DashboardElectricalColumn(info, Modifier.weight(0.96f).fillMaxHeight())
+                            DashboardHealthColumn(info, voltages, Modifier.weight(1.22f).fillMaxHeight())
+                        }
+                    }
                 }
             }
         }
@@ -152,7 +160,8 @@ private fun DashboardHeader(
     snapshot: BmsUiState,
     status: String,
     statusTone: BadgeTone,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    compact: Boolean
 ) {
     val context = LocalContext.current
     val info = snapshot.basicInfo
@@ -160,38 +169,29 @@ private fun DashboardHeader(
     val deviceAddress = snapshot.deviceAddress?.takeIf { it.isNotBlank() }
     val hostStatus = rememberHostTimeAndBattery(context)
 
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        AppBarAction(R.drawable.ic_arrow_back_24, R.string.action_back, onBack)
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (deviceName != null) {
-                Text(
-                    text = deviceName.displayText(),
-                    style = MaterialTheme.typography.titleMedium.tabular,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 220.dp)
-                )
-            }
-            if (deviceAddress != null) {
-                Text(
-                    text = deviceAddress.displayText(),
-                    style = MaterialTheme.typography.labelMedium.tabular,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+    val identity: @Composable () -> Unit = {
+        if (deviceName != null) {
+            Text(
+                text = deviceName.displayText(),
+                style = MaterialTheme.typography.titleMedium.tabular,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp)
+            )
         }
+        if (deviceAddress != null) {
+            Text(
+                text = deviceAddress.displayText(),
+                style = MaterialTheme.typography.labelMedium.tabular,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 
+    val readings: @Composable () -> Unit = {
         if (info != null) {
             val chargeStatus = when {
                 info.current >= 0.05f -> R.string.charge_charging
@@ -213,24 +213,47 @@ private fun DashboardHeader(
         }
 
         val (background, foreground) = statusTone.colors()
-        Surface(
-            shape = CircleShape,
-            color = background,
-            contentColor = foreground
-        ) {
+        Surface(shape = CircleShape, color = background, contentColor = foreground) {
             LiveStatus(
                 text = status,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                 color = foreground
             )
         }
-
         Text(
             text = hostStatus,
             style = MaterialTheme.typography.labelMedium.tabular,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
             maxLines = 1
         )
+    }
+
+    if (compact) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppBarAction(R.drawable.ic_arrow_back_24, R.string.action_back, onBack)
+                Column(Modifier.weight(1f)) { identity() }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) { readings() }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AppBarAction(R.drawable.ic_arrow_back_24, R.string.action_back, onBack)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) { identity() }
+            readings()
+        }
     }
 }
 

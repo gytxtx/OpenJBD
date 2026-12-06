@@ -107,7 +107,7 @@ OpenJBD 采用单一可信状态源替代传统的每个页面 ViewModel：
   - 根据广播包内 MAC 地址后紧邻的 `0003` 区分显示屏和电池。电池组在前，组内按发现顺序排列，每行显示完整地址和信号强度，上次选择的设备带有标记。
   - 针对蓝牙关闭、Android 6–11 定位关闭、权限被拒绝（重新授权或跳转应用设置）提供内联恢复按钮。
 - **横屏仪表盘（`DashboardActivity` + `DashboardScreen`）**：
-  - 固定横屏、`FLAG_KEEP_SCREEN_ON`、隐藏系统栏的深色高对比度大字显示模式，使用 `TextAutoSize.StepBased` 自适应缩放 SOC、电压、电流、功率读数。
+  - 保持屏幕常亮并隐藏系统栏。宽幅横屏使用三列看板，竖屏、窄窗口和较大字体使用可滚动单列。用 `TextAutoSize.StepBased` 缩放 SOC、电压、电流和功率。
 - **关于与许可证（`AboutActivity` / `LicensesActivity`）**：
   - 展示应用版本、GitHub 仓库链接，以及读取 `res/raw/license_mit.txt` 与 `res/raw/license_apache_20.txt` 的依赖许可证全文弹窗。
 
