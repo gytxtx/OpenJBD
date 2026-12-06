@@ -8,8 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.gytxtx.openjbd.data.BmsRepository
-import com.gytxtx.openjbd.data.BmsUiState
-import com.gytxtx.openjbd.data.ConnectionState
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -111,12 +109,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = AppSettings.prefs(this)
         val address = prefs.getString(AppSettings.PREF_LAST_DEVICE_ADDRESS, "").orEmpty()
         if (address.isEmpty()) {
-            if (reportMissingDevice) {
-                repository.update(BmsUiState.withConnectionState(
-                    ConnectionState.INVALID_DEVICE, false, null, null,
-                    getString(R.string.status_auto_connect_no_device), null, null
-                ))
-            }
+            if (reportMissingDevice) connectionManager.reportMissingSavedDevice()
             return
         }
         val name = prefs.getString(AppSettings.PREF_LAST_DEVICE_NAME, address).orEmpty()

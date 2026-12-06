@@ -1,5 +1,6 @@
 package com.gytxtx.openjbd.data
 
+import androidx.annotation.StringRes
 import com.gytxtx.openjbd.protocol.JbdBasicInfo
 import com.gytxtx.openjbd.protocol.JbdCellVoltages
 import com.gytxtx.openjbd.protocol.JbdDeviceInfo
@@ -21,6 +22,13 @@ class BmsRepository @Inject constructor() {
     fun getSnapshot(): BmsUiState = _uiState.value
 }
 
+data class BmsStatusMessage(@param:StringRes val resourceId: Int, val arguments: List<Any?> = emptyList()) {
+    internal fun render(getString: (Int, Array<Any?>) -> String): String =
+        getString(resourceId, arguments.map { argument ->
+            if (argument is BmsStatusMessage) argument.render(getString) else argument
+        }.toTypedArray())
+}
+
 data class BmsUiState(
     val connected: Boolean,
     val connectionState: ConnectionState,
@@ -36,24 +44,32 @@ data class BmsUiState(
     // that mechanism.
     val updatedAtMillis: Long,
     val basicInfoStale: Boolean = false,
-    val cellVoltagesStale: Boolean = false
+    val cellVoltagesStale: Boolean = false,
+    val statusMessage: BmsStatusMessage? = null
 ) {
     fun withConnectionState(
         connectionState: ConnectionState,
         connected: Boolean,
-        status: String?
+        status: String?,
+        statusMessage: BmsStatusMessage? = null
     ): BmsUiState = copy(
         connected = connected,
         connectionState = connectionState,
         status = status,
+        statusMessage = statusMessage,
         updatedAtMillis = System.currentTimeMillis()
     )
 
-    fun withBasicInfo(info: JbdBasicInfo?, status: String?): BmsUiState = copy(
+    fun withBasicInfo(
+        info: JbdBasicInfo?,
+        status: String?,
+        statusMessage: BmsStatusMessage? = null
+    ): BmsUiState = copy(
         connectionState = ConnectionState.READING,
         basicInfo = info,
         basicInfoStale = false,
         status = status,
+        statusMessage = statusMessage,
         updatedAtMillis = System.currentTimeMillis()
     )
 

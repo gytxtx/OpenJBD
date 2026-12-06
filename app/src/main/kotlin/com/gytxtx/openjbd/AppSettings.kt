@@ -152,7 +152,6 @@ internal object AppSettings {
             return
         }
         val locale = if (VALUE_ZH == language) Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH
-        Locale.setDefault(locale)
         if (Build.VERSION.SDK_INT >= 24) {
             configuration.setLocales(LocaleList(locale))
         } else {

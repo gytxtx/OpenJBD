@@ -17,9 +17,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.MainThread
+import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import com.gytxtx.openjbd.ble.BleConstants
 import com.gytxtx.openjbd.data.BmsRepository
+import com.gytxtx.openjbd.data.BmsStatusMessage
 import com.gytxtx.openjbd.data.BmsUiState
 import com.gytxtx.openjbd.data.ConnectionState
 import com.gytxtx.openjbd.protocol.JbdCommands
@@ -76,7 +78,7 @@ class BmsConnectionManager @Inject constructor(
     private val commandTimeoutRunnable = Runnable {
         val request = currentCommand ?: return@Runnable
         if (writeInFlight) {
-            failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_write_timeout))
+            failConnection(ConnectionState.CONNECTION_FAILED, message(R.string.status_write_timeout))
         } else {
             frameAssembler.reset()
             failCommand(request, responseTimedOut = true)
@@ -86,11 +88,11 @@ class BmsConnectionManager @Inject constructor(
     private val setupTimeoutRunnable = Runnable {
         when (repository.getSnapshot().connectionState) {
             ConnectionState.CONNECTING ->
-                failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_connect_timeout))
+                failConnection(ConnectionState.CONNECTION_FAILED, message(R.string.status_connect_timeout))
             ConnectionState.DISCOVERING_SERVICES ->
-                failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, getString(R.string.status_discovery_timeout))
+                failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, message(R.string.status_discovery_timeout))
             ConnectionState.ENABLING_NOTIFICATIONS ->
-                failConnection(ConnectionState.NOTIFICATIONS_FAILED, getString(R.string.status_notifications_timeout))
+                failConnection(ConnectionState.NOTIFICATIONS_FAILED, message(R.string.status_notifications_timeout))
             else -> Unit
         }
     }
@@ -141,7 +143,7 @@ class BmsConnectionManager @Inject constructor(
                     descriptor.characteristic.uuid == BleConstants.NOTIFY_UUID
                 ) {
                     if (status == BluetoothGatt.GATT_SUCCESS) startReading()
-                    else failConnection(ConnectionState.NOTIFICATIONS_FAILED, getString(R.string.status_notifications_failed))
+                    else failConnection(ConnectionState.NOTIFICATIONS_FAILED, message(R.string.status_notifications_failed))
                 }
             }
     }
@@ -156,29 +158,29 @@ class BmsConnectionManager @Inject constructor(
     @SuppressLint("MissingPermission")
     private fun handleConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         if (status != BluetoothGatt.GATT_SUCCESS && newState != BluetoothProfile.STATE_DISCONNECTED) {
-            failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_connection_failed, status))
+            failConnection(ConnectionState.CONNECTION_FAILED, message(R.string.status_connection_failed, status))
             return
         }
         if (newState == BluetoothProfile.STATE_CONNECTED) {
             if (repository.getSnapshot().connectionState != ConnectionState.CONNECTING) return
             if (!hasConnectPermission()) {
-                failConnection(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required))
+                failConnection(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required))
                 return
             }
             connected = true
-            updateState { it.withConnectionState(ConnectionState.DISCOVERING_SERVICES, true, getString(R.string.status_connected_discovering)) }
+            updateStatus(ConnectionState.DISCOVERING_SERVICES, true, message(R.string.status_connected_discovering))
             scheduleSetupTimeout()
             if (!gatt.discoverServices()) {
-                failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, getString(R.string.status_service_discovery_start_failed))
+                failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, message(R.string.status_service_discovery_start_failed))
             }
         } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
             clearSession(disconnect = false)
             if (!intentionalDisconnect && shouldAutoReconnect()) {
-                scheduleReconnect(getString(R.string.status_connection_lost))
+                scheduleReconnect(message(R.string.status_connection_lost))
             } else if (!intentionalDisconnect) {
-                publishDisconnected(ConnectionState.CONNECTION_FAILED, getString(R.string.status_connection_lost), true)
+                publishDisconnected(ConnectionState.CONNECTION_FAILED, message(R.string.status_connection_lost), true)
             } else {
-                publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_select_bms))
+                publishDisconnected(ConnectionState.DISCONNECTED, message(R.string.status_select_bms))
             }
         }
     }
@@ -186,25 +188,25 @@ class BmsConnectionManager @Inject constructor(
     private fun handleServicesDiscovered(gatt: BluetoothGatt, status: Int) {
         if (repository.getSnapshot().connectionState != ConnectionState.DISCOVERING_SERVICES) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, getString(R.string.status_service_discovery_failed, status))
+            failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, message(R.string.status_service_discovery_failed, status))
             return
         }
         val service = gatt.getService(BleConstants.SERVICE_UUID)
         if (service == null) {
-            failConnection(ConnectionState.SERVICE_NOT_FOUND, getString(R.string.status_jbd_service_not_found))
+            failConnection(ConnectionState.SERVICE_NOT_FOUND, message(R.string.status_jbd_service_not_found))
             return
         }
         val write = service.getCharacteristic(BleConstants.WRITE_UUID)
         val notify = service.getCharacteristic(BleConstants.NOTIFY_UUID)
         if (write == null || notify == null) {
-            failConnection(ConnectionState.CHARACTERISTICS_NOT_FOUND, getString(R.string.status_jbd_characteristics_not_found))
+            failConnection(ConnectionState.CHARACTERISTICS_NOT_FOUND, message(R.string.status_jbd_characteristics_not_found))
             return
         }
         writeCharacteristic = write
-        updateState { it.withConnectionState(ConnectionState.ENABLING_NOTIFICATIONS, true, getString(R.string.status_enabling_notifications)) }
+        updateStatus(ConnectionState.ENABLING_NOTIFICATIONS, true, message(R.string.status_enabling_notifications))
         scheduleSetupTimeout()
         if (!enableNotifications(gatt, notify)) {
-            failConnection(ConnectionState.NOTIFICATIONS_FAILED, getString(R.string.status_notifications_failed))
+            failConnection(ConnectionState.NOTIFICATIONS_FAILED, message(R.string.status_notifications_failed))
         }
     }
 
@@ -237,7 +239,19 @@ class BmsConnectionManager @Inject constructor(
 
     @MainThread
     fun refreshLocalizedStatus() {
-        updateState { it.withConnectionState(it.connectionState, it.connected, localizedStatus(it)) }
+        updateState { snapshot ->
+            val status = snapshot.statusMessage
+                ?: message(R.string.status_select_bms).takeIf {
+                    snapshot.connectionState == ConnectionState.DISCONNECTED && snapshot.status.isNullOrEmpty()
+                }
+            if (status != null) snapshot.withConnectionState(snapshot.connectionState, snapshot.connected, localized(status), status)
+            else snapshot
+        }
+    }
+
+    @MainThread
+    internal fun reportMissingSavedDevice() {
+        publishDisconnected(ConnectionState.INVALID_DEVICE, message(R.string.status_auto_connect_no_device))
     }
 
     fun isConnected(): Boolean = repository.getSnapshot().connected
@@ -266,7 +280,7 @@ class BmsConnectionManager @Inject constructor(
             reconnectScheduled = false
             reconnectAttempts = 0
             if (wasWaiting) {
-                publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_reconnect_cancelled))
+                publishDisconnected(ConnectionState.DISCONNECTED, message(R.string.status_reconnect_cancelled))
             }
         }
     }
@@ -288,24 +302,25 @@ class BmsConnectionManager @Inject constructor(
     private fun connectInternal(address: String?, name: String?, reconnect: Boolean) {
         handler.removeCallbacks(reconnectRunnable); reconnectScheduled = false; intentionalDisconnect = false
         if (!reconnect) reconnectAttempts = 0
-        if (adapter == null) { handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_UNAVAILABLE, getString(R.string.status_bluetooth_unavailable), reconnect); return }
-        if (!hasConnectPermission()) { handleConnectPrecheckFailure(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required), reconnect); return }
-        if (!adapter!!.isEnabled) { handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_OFF, getString(if (reconnect) R.string.status_auto_connect_bluetooth_off else R.string.status_bluetooth_off), reconnect); return }
+        if (adapter == null) { handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_UNAVAILABLE, message(R.string.status_bluetooth_unavailable), reconnect); return }
+        if (!hasConnectPermission()) { handleConnectPrecheckFailure(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required), reconnect); return }
+        if (!adapter!!.isEnabled) { handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_OFF, message(if (reconnect) R.string.status_auto_connect_bluetooth_off else R.string.status_bluetooth_off), reconnect); return }
         disconnectInternal(false)
         connectedDeviceAddress = address; connectedDeviceName = if (name.isNullOrEmpty()) address else name
-        updateState(BmsUiState.withConnectionState(ConnectionState.CONNECTING, false, connectedDeviceName, connectedDeviceAddress, getString(R.string.status_connecting, connectedDeviceName), null, null))
+        publishSessionState(ConnectionState.CONNECTING, connectedDeviceName, connectedDeviceAddress,
+            message(R.string.status_connecting, connectedDeviceName))
         try {
             val device = adapter!!.getRemoteDevice(requireNotNull(address))
             gatt = device.connectGatt(context, false, gattCallback)
             if (gatt != null) {
                 scheduleSetupTimeout()
             } else {
-                failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_connection_start_failed))
+                failConnection(ConnectionState.CONNECTION_FAILED, message(R.string.status_connection_start_failed))
             }
         } catch (_: IllegalArgumentException) {
-            publishDisconnected(ConnectionState.INVALID_DEVICE, getString(R.string.status_auto_connect_invalid_device), true)
+            publishDisconnected(ConnectionState.INVALID_DEVICE, message(R.string.status_auto_connect_invalid_device), true)
         } catch (_: SecurityException) {
-            failConnection(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required))
+            failConnection(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required))
         }
     }
 
@@ -317,7 +332,7 @@ class BmsConnectionManager @Inject constructor(
         handler.removeCallbacks(reconnectRunnable)
         if (!reconnectScheduled && repository.getSnapshot().connectionState != ConnectionState.WAITING_RECONNECT) return
         intentionalDisconnect = true; reconnectScheduled = false; reconnectAttempts = 0
-        publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_reconnect_cancelled))
+        publishDisconnected(ConnectionState.DISCONNECTED, message(R.string.status_reconnect_cancelled))
     }
 
     private fun disconnectInternal(publishState: Boolean) {
@@ -325,7 +340,7 @@ class BmsConnectionManager @Inject constructor(
         handler.removeCallbacks(reconnectRunnable)
         reconnectScheduled = false
         clearSession(disconnect = true)
-        if (publishState) publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_select_bms))
+        if (publishState) publishDisconnected(ConnectionState.DISCONNECTED, message(R.string.status_select_bms))
     }
 
     @SuppressLint("MissingPermission")
@@ -367,7 +382,7 @@ class BmsConnectionManager @Inject constructor(
         handler.removeCallbacks(setupTimeoutRunnable)
         notificationsEnabled = true
         reconnectAttempts = 0
-        updateState { it.withConnectionState(ConnectionState.READY, true, getString(R.string.status_ready_reading)) }
+        updateStatus(ConnectionState.READY, true, message(R.string.status_ready_reading))
         handler.removeCallbacks(pollRunnable); handler.postDelayed(pollRunnable, 500L)
     }
 
@@ -386,7 +401,7 @@ class BmsConnectionManager @Inject constructor(
     @Suppress("DEPRECATION")
     private fun sendCommand(request: CommandRequest) {
         if (!hasConnectPermission()) {
-            failConnection(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required))
+            failConnection(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required))
             return
         }
         val gatt = checkNotNull(gatt)
@@ -404,7 +419,7 @@ class BmsConnectionManager @Inject constructor(
                 gatt.writeCharacteristic(characteristic)
             }
         } catch (_: SecurityException) {
-            failConnection(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required))
+            failConnection(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required))
             return
         }
         if (!started) failCommand(request)
@@ -427,7 +442,8 @@ class BmsConnectionManager @Inject constructor(
             when (request.kind) {
                 CommandKind.BASIC_INFO -> {
                     val info = JbdParser.parseBasicInfo(frame)
-                    updateState { it.withBasicInfo(info, getString(R.string.status_ready_reading)) }
+                    val status = message(R.string.status_ready_reading)
+                    updateState { it.withBasicInfo(info, localized(status), status) }
                 }
                 CommandKind.CELL_VOLTAGES -> {
                     val voltages = JbdParser.parseCellVoltages(frame)
@@ -443,7 +459,7 @@ class BmsConnectionManager @Inject constructor(
             }
         } catch (error: JbdParseException) {
             if (markTelemetryStale(request)) {
-                updateState { it.withConnectionState(ConnectionState.PARSE_ERROR, connected, getString(R.string.status_parse_error, error.message)) }
+                updateStatus(ConnectionState.PARSE_ERROR, connected, message(R.string.status_parse_error, error.message))
             }
         }
         completeCurrentCommand()
@@ -462,7 +478,7 @@ class BmsConnectionManager @Inject constructor(
                 }
             }
             CommandKind.CLOSE_FACTORY_MODE -> {
-                failConnection(ConnectionState.ERROR, getString(R.string.status_factory_close_failed))
+                failConnection(ConnectionState.ERROR, message(R.string.status_factory_close_failed))
                 return
             }
             else -> markTelemetryStale(request)
@@ -516,54 +532,60 @@ class BmsConnectionManager @Inject constructor(
         drainCommandQueue()
     }
 
-    private fun failConnection(state: ConnectionState, message: String) {
+    private fun failConnection(state: ConnectionState, message: BmsStatusMessage) {
         disconnectInternal(false)
         if (shouldAutoReconnect()) scheduleReconnect(message) else publishDisconnected(state, message, true)
     }
 
-    private fun publishDisconnected(state: ConnectionState, status: String) = publishDisconnected(state, status, false)
+    private fun publishDisconnected(state: ConnectionState, status: BmsStatusMessage) = publishDisconnected(state, status, false)
 
-    private fun publishDisconnected(state: ConnectionState, status: String, keepDevice: Boolean) {
+    private fun publishDisconnected(state: ConnectionState, status: BmsStatusMessage, keepDevice: Boolean) {
         val deviceName = if (keepDevice) connectedDeviceName else null
         val deviceAddress = if (keepDevice) connectedDeviceAddress else null
         if (!keepDevice) { connectedDeviceName = null; connectedDeviceAddress = null }
-        updateState(BmsUiState.withConnectionState(state, false, deviceName, deviceAddress, status, null, null))
+        publishSessionState(state, deviceName, deviceAddress, status)
     }
 
-    private fun handleConnectPrecheckFailure(state: ConnectionState, status: String, reconnect: Boolean) {
+    private fun handleConnectPrecheckFailure(state: ConnectionState, status: BmsStatusMessage, reconnect: Boolean) {
         if (reconnect && shouldAutoReconnect()) scheduleReconnect(status) else publishDisconnected(state, status)
     }
 
     private fun shouldAutoReconnect(): Boolean = autoReconnectEnabled && !autoReconnectAddress.isNullOrEmpty()
 
-    private fun scheduleReconnect(reason: String) {
+    private fun scheduleReconnect(reason: BmsStatusMessage) {
         if (reconnectScheduled) return
         reconnectAttempts++
         val delayMs = minOf(AUTO_RECONNECT_MAX_DELAY_MS, AUTO_RECONNECT_BASE_DELAY_MS * reconnectAttempts)
         reconnectScheduled = true
         connectedDeviceAddress = autoReconnectAddress
         connectedDeviceName = if (autoReconnectName.isNullOrEmpty()) autoReconnectAddress else autoReconnectName
-        updateState(BmsUiState.withConnectionState(ConnectionState.WAITING_RECONNECT, false, connectedDeviceName, connectedDeviceAddress, getString(R.string.status_reconnecting, reason, delayMs / 1000L), null, null))
+        publishSessionState(ConnectionState.WAITING_RECONNECT, connectedDeviceName, connectedDeviceAddress,
+            message(R.string.status_reconnecting, reason, delayMs / 1000L))
         handler.postDelayed(reconnectRunnable, delayMs)
     }
 
-    private fun getString(resId: Int, vararg args: Any?): String = AppSettings.preferredContext(context).getString(resId, *args)
+    private fun message(@StringRes resourceId: Int, vararg args: Any?): BmsStatusMessage =
+        BmsStatusMessage(resourceId, args.toList())
 
-    private fun localizedStatus(snapshot: BmsUiState): String = when (snapshot.connectionState) {
-        ConnectionState.DISCONNECTED -> getString(R.string.status_select_bms)
-        ConnectionState.CONNECTING -> { if (!snapshot.deviceName.isNullOrEmpty()) getString(R.string.status_connecting, snapshot.deviceName) else snapshot.status ?: getString(R.string.status_connecting, "") }
-        ConnectionState.DISCOVERING_SERVICES -> getString(R.string.status_connected_discovering)
-        ConnectionState.ENABLING_NOTIFICATIONS -> getString(R.string.status_enabling_notifications)
-        ConnectionState.READING, ConnectionState.READY -> getString(R.string.status_ready_reading)
-        ConnectionState.BLUETOOTH_UNAVAILABLE -> getString(R.string.status_bluetooth_unavailable)
-        ConnectionState.BLUETOOTH_OFF -> getString(R.string.status_bluetooth_off)
-        ConnectionState.PERMISSION_REQUIRED -> getString(R.string.status_auto_connect_permission_required)
-        ConnectionState.INVALID_DEVICE -> getString(R.string.status_auto_connect_invalid_device)
-        ConnectionState.SERVICE_DISCOVERY_FAILED -> getString(R.string.status_service_discovery_start_failed)
-        ConnectionState.SERVICE_NOT_FOUND -> getString(R.string.status_jbd_service_not_found)
-        ConnectionState.CHARACTERISTICS_NOT_FOUND -> getString(R.string.status_jbd_characteristics_not_found)
-        ConnectionState.NOTIFICATIONS_FAILED -> getString(R.string.status_notifications_failed)
-        else -> snapshot.status ?: ""
+    private fun localized(message: BmsStatusMessage): String {
+        val localizedContext = AppSettings.preferredContext(context)
+        return message.render { resourceId, args -> localizedContext.getString(resourceId, *args) }
+    }
+
+    private fun updateStatus(state: ConnectionState, connected: Boolean, message: BmsStatusMessage) {
+        updateState { it.withConnectionState(state, connected, localized(message), message) }
+    }
+
+    private fun publishSessionState(
+        state: ConnectionState,
+        name: String?,
+        address: String?,
+        message: BmsStatusMessage
+    ) {
+        updateState(
+            BmsUiState.withConnectionState(state, false, name, address, localized(message), null, null)
+                .copy(statusMessage = message)
+        )
     }
 
     private fun updateState(snapshot: BmsUiState) = repository.update(snapshot)
