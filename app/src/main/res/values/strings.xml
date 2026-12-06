@@ -197,6 +197,8 @@
     <string name="about_description">OpenJBD is a local, account-free Android BLE monitor for JBD / Xiaoxiang BMS devices. It focuses on safely reading battery status without cloud services.</string>
     <string name="about_github">GitHub Repository</string>
     <string name="about_item_app_version">App version</string>
+    <string name="about_item_developer">Developer</string>
+    <string name="about_developer_name" translatable="false">KFACBT</string>
     <string name="about_item_source_code">Source code</string>
     <string name="about_item_licenses">Licenses</string>
     <string name="about_version_unknown">Unknown</string>

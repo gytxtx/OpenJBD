@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun AboutScreen(
     version: String,
+    repositoryUrl: String,
     onOpenSource: () -> Unit,
     onOpenLicenses: () -> Unit,
     onBack: () -> Unit
@@ -70,13 +71,20 @@ internal fun AboutScreen(
                 }
             }
             ListGroup(Modifier.padding(top = 16.dp)) {
-                SegmentSurface(0, 3) {
+                SegmentSurface(0, 4) {
                     AboutListRow(R.drawable.ic_info_24, R.string.about_item_app_version, version)
                 }
-                SegmentSurface(1, 3) {
-                    AboutListRow(R.drawable.ic_code_24, R.string.about_item_source_code, onClick = onOpenSource)
+                SegmentSurface(1, 4) {
+                    AboutListRow(
+                        R.drawable.ic_person_24,
+                        R.string.about_item_developer,
+                        stringResource(R.string.about_developer_name)
+                    )
                 }
-                SegmentSurface(2, 3) {
+                SegmentSurface(2, 4) {
+                    AboutListRow(R.drawable.ic_code_24, R.string.about_item_source_code, repositoryUrl, onOpenSource)
+                }
+                SegmentSurface(3, 4) {
                     AboutListRow(R.drawable.ic_description_24, R.string.about_item_licenses, onClick = onOpenLicenses)
                 }
             }

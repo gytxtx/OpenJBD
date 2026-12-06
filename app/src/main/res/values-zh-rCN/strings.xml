@@ -191,6 +191,7 @@
     <string name="about_description">一个适用于嘉佰达 BMS 的本地 Android BLE 监控应用。</string>
     <string name="about_github">GitHub 仓库</string>
     <string name="about_item_app_version">App 版本</string>
+    <string name="about_item_developer">开发者</string>
     <string name="about_item_source_code">源代码</string>
     <string name="about_item_licenses">许可证</string>
     <string name="about_version_unknown">未知</string>

@@ -23,6 +23,7 @@ class AboutActivity : AppCompatActivity() {
             OpenJbdTheme {
                 AboutScreen(
                     version = version,
+                    repositoryUrl = REPOSITORY_URL,
                     onOpenSource = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY_URL))) },
                     onOpenLicenses = { startActivity(Intent(this, LicensesActivity::class.java)) },
                     onBack = ::finish
