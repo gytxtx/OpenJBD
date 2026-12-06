@@ -81,6 +81,11 @@
     <string name="status_auto_connect_bluetooth_off">Auto-connect is on. Turn on Bluetooth to reconnect.</string>
     <string name="status_auto_connect_permission_required">Auto-connect is on. Bluetooth permission is required before reconnecting.</string>
     <string name="status_auto_connect_invalid_device">Auto-connect failed: saved device address is invalid.</string>
+    <string name="status_connection_start_failed">Could not start the BMS connection</string>
+    <string name="status_connect_timeout">Timed out while connecting to the BMS</string>
+    <string name="status_discovery_timeout">Timed out while discovering BMS services</string>
+    <string name="status_notifications_timeout">Timed out while enabling BMS notifications</string>
+    <string name="status_write_timeout">Timed out waiting for the Bluetooth write</string>
     <string name="status_connection_lost">Connection lost.</string>
     <string name="status_reconnecting">%1$s Reconnecting in %2$d seconds…</string>
     <string name="status_reconnect_cancelled">Reconnect cancelled. Use the Bluetooth button to connect again.</string>
