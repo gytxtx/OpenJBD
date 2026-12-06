@@ -4,6 +4,11 @@
 
 OpenJBD 是一个面向**嘉佰达（JBD / Jiabaida / 小象电动）** BMS 的本地 Android BLE 监控应用。项目定位非常明确：打开应用、连接电池、快速查看关键状态——不要求账号、不接入云端、不上传数据，也不暴露高风险的参数修改入口。
 
+<p>
+  <img src="docs/screenshots/overview-zh-cn.png" width="240" alt="已连接 BMS 的总览，显示剩余电量、电压、电流、功率和保护状态">
+  <img src="docs/screenshots/cell-voltages-zh-cn.png" width="240" alt="单体电压网格，显示各节电芯电压以及最低、最高、压差和平均电压">
+</p>
+
 ## 设计取舍
 
 原版“小象电动”客户端功能全面，但同时也包含了账号体系、云端接口、设备绑定、扫码、固件 OTA 与大量参数校准/修改界面。OpenJBD 选择了一条更轻量的路线：
@@ -46,6 +51,8 @@ OpenJBD 是一个面向**嘉佰达（JBD / Jiabaida / 小象电动）** BMS 的�
 ### 横屏仪表盘（Dashboard）
 
 连接设备后可通过顶部栏进入全屏沉浸式横屏仪表盘：保持屏幕常亮、采用高对比度深色遥测配色与自适应大字号显示 SOC、总电压、电流与功率，适合车载屏、平板或远距离监视。
+
+![深色横屏仪表盘，显示剩余电量、总电压、电流、功率、单体电压和温度](docs/screenshots/dashboard-zh-cn.png)
 
 ### 个性化与本地化
 

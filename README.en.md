@@ -4,6 +4,11 @@
 
 OpenJBD is a local Android BLE monitoring app for **JBD (Jiabaida / 嘉佰达 / Xiaoxiang Electric / 小象电动)** BMS units. Its scope is deliberately narrow: open the app, connect to your battery, and quickly see its key status — no accounts, no cloud, no data uploads, and no entry points for high-risk parameter modification.
 
+<p>
+  <img src="docs/screenshots/overview-en.png" width="240" alt="Connected BMS overview showing state of charge, voltage, current, power, and protection status">
+  <img src="docs/screenshots/cell-voltages-en.png" width="240" alt="Cell voltage grid showing individual readings and the minimum, maximum, delta, and average voltages">
+</p>
+
 ## Design Trade-offs
 
 The original "Xiaoxiang Electric" (小象电动) client is a full-featured app, but it also includes accounts, cloud APIs, device binding, QR scanning, firmware OTA, and extensive parameter calibration/modification screens. OpenJBD takes a lighter route:
@@ -46,6 +51,8 @@ See the available Bluetooth name and BLE address as soon as the connection start
 ### Landscape Dashboard
 
 When connected, enter a fullscreen immersive landscape dashboard from the top bar: keep-screen-on, high-contrast dark telemetry palette, adaptive large type showing SOC, total voltage, current, and power — suited for in-vehicle screens, tablets, or distance monitoring.
+
+![Dark landscape dashboard showing state of charge, pack voltage, current, power, cell voltages, and temperature](docs/screenshots/dashboard-en.png)
 
 ### Personalization & Localization
 
