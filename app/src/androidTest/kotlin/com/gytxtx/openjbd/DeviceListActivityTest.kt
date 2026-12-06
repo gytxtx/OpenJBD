@@ -3,6 +3,7 @@ package com.gytxtx.openjbd
 import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -123,9 +124,21 @@ class DeviceListActivityTest {
         }
         compose.onNodeWithText(context.getString(R.string.action_open_app_settings)).performClick()
 
-        compose.onNode(hasScrollAction()).performTouchInput {
-            swipeDown(startY = height * 0.1f, endY = height * 0.85f)
+        val list = compose.onNode(hasScrollAction())
+        list.performTouchInput {
+            down(Offset(centerX, height * 0.1f))
+            moveTo(Offset(centerX, height * 0.85f))
         }
+        val listBounds = list.getBoundsInRoot()
+        val indicatorBounds = compose.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+            useUnmergedTree = true
+        ).assertIsDisplayed().getBoundsInRoot()
+        val listCenter = (listBounds.left.value + listBounds.right.value) / 2f
+        val indicatorCenter = (indicatorBounds.left.value + indicatorBounds.right.value) / 2f
+        assertEquals(listCenter, indicatorCenter, 1f)
+        assertTrue(indicatorBounds.top >= listBounds.top)
+        list.performTouchInput { up() }
         compose.onNodeWithText(scanning).assert(polite)
         compose.onAllNodesWithText(scanning).assertCountEquals(1)
         compose.onNodeWithContentDescription(context.getString(R.string.action_refresh)).assertIsNotEnabled()

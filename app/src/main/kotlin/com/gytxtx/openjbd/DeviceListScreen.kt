@@ -138,7 +138,7 @@ internal fun DeviceListScreen(
                 PullToRefreshDefaults.Indicator(
                     state = pullState,
                     isRefreshing = false,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(end = PageGutter)
+                    modifier = Modifier.align(Alignment.TopCenter)
                 )
             }
         }
