@@ -49,6 +49,10 @@
     <string name="param_barcode">条形码</string>
     <string name="param_battery_model">电池型号</string>
     <string name="param_manufacturer">电池制造商</string>
+    <string name="param_bms_address">BMS 地址</string>
+    <string name="param_rated_charge_current">额定充电电流</string>
+    <string name="param_rated_discharge_current">额定放电电流</string>
+    <string name="param_rated_discharge_power">额定放电功率</string>
     <string name="param_bms_model">BMS 型号</string>
     <string name="param_unread">暂未读取</string>
     <string name="parameters_group_connection">连接</string>

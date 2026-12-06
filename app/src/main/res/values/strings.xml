@@ -50,6 +50,10 @@
     <string name="param_barcode">Barcode</string>
     <string name="param_battery_model">Battery model</string>
     <string name="param_manufacturer">Manufacturer</string>
+    <string name="param_bms_address">BMS address</string>
+    <string name="param_rated_charge_current">Rated charge current</string>
+    <string name="param_rated_discharge_current">Rated discharge current</string>
+    <string name="param_rated_discharge_power">Rated discharge power</string>
     <string name="param_bms_model">BMS model</string>
     <string name="param_unread">Not read yet</string>
     <string name="parameters_group_connection">Connection</string>

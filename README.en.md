@@ -44,7 +44,7 @@ The original "Xiaoxiang Electric" (小象电动) client is a full-featured app, 
 
 ### Read-only Parameters
 
-26 read-only parameters in **5 groups: Connection, Battery Info, Capacity, Electrical Parameters, Status & Protection**, covering BLE name, BLE address, BMS version, production date, BMS/battery model, manufacturer, serial number, barcode, various capacities, charge/discharge MOS state, extended flags, Alter value, balancing current, and full balancing/protection status text.
+30 read-only parameters in **5 groups: Connection, Battery Info, Capacity, Electrical Parameters, Status & Protection**, covering BLE name, BLE address, BMS version, production date, BMS/battery model, BMS address, rated charge and discharge current, rated discharge power, manufacturer, serial number, barcode, various capacities, charge/discharge MOS state, extended flags, Alter value, balancing current, and full balancing/protection status text.
 
 See the available Bluetooth name and BLE address as soon as the connection starts. Group links appear when the first basic reading arrives. Battery model and serial number lead the Battery Info group, and long values wrap onto multiple lines.
 
@@ -103,7 +103,7 @@ app/src/
     MainActivity.kt                Main screen host, permission results, settings actions
     MainScreen.kt                  Top bar, adaptive NavigationBar / NavigationRail, NavHost
     OverviewScreen.kt              Real-time overview page (Compose)
-    ParametersScreen.kt            Grouped read-only parameters page, 26 rows (Compose)
+    ParametersScreen.kt            Grouped read-only parameters page, 30 rows (Compose)
     SettingsScreen.kt              Settings page & option dialogs (Compose)
     DeviceListActivity.kt          BLE scanning, permission recovery, device type detection
     DeviceListScreen.kt            Device list & pull-to-refresh UI (Compose)

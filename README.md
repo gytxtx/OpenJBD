@@ -44,7 +44,7 @@ OpenJBD 是一个面向**嘉佰达（JBD / Jiabaida / 小象电动）** BMS 的�
 
 ### 只读参数（Parameters）
 
-按 **连接、电池信息、容量、电气参数、状态保护** 5 个分组展示 26 项只读参数，涵盖蓝牙名称、BLE 地址、BMS 版本、生产日期、BMS/电池型号、制造商、序列号、条形码、各类容量、充放电 MOS 状态、扩展标记、Alter 值、均衡电流及完整均衡/保护状态文本。
+按 **连接、电池信息、容量、电气参数、状态保护** 5 个分组展示 30 项只读参数，涵盖蓝牙名称、BLE 地址、BMS 版本、生产日期、BMS/电池型号、BMS 地址、额定充放电电流和额定放电功率、制造商、序列号、条形码、各类容量、充放电 MOS 状态、扩展标记、Alter 值、均衡电流及完整均衡/保护状态文本。
 
 开始连接时即可核对已知的蓝牙名称和 BLE 地址。基础信息到达后，可用分组快捷入口直达明细。电池型号和序列号排在电池信息组前面，长值可换行查看。
 
@@ -103,7 +103,7 @@ app/src/
     MainActivity.kt                主界面宿主、权限结果与设置动作处理
     MainScreen.kt                  顶部栏、自适应 NavigationBar / NavigationRail 与 NavHost
     OverviewScreen.kt              实时总览页面 (Compose)
-    ParametersScreen.kt            26 项分组只读参数页 (Compose)
+    ParametersScreen.kt            30 项分组只读参数页 (Compose)
     SettingsScreen.kt              设置页与选项弹窗 (Compose)
     DeviceListActivity.kt          BLE 扫描、权限恢复与设备类型识别
     DeviceListScreen.kt            设备列表与下拉刷新界面 (Compose)

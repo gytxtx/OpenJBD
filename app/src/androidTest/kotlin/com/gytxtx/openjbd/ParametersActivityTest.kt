@@ -82,16 +82,24 @@ class ParametersActivityTest {
 
             compose.runOnIdle { repository.update(live) }
             assertParameter(R.string.param_serial_number, unread)
+            assertParameter(R.string.param_rated_charge_current, unread)
             assertParameter(R.string.param_soc, activity.getString(R.string.format_value_percent, 88))
             assertParameter(R.string.param_pack_voltage, activity.getString(R.string.format_value_voltage_2, 52.34))
             assertParameter(R.string.param_extension_marker, unread)
             assertParameter(R.string.param_protection_state, activity.getString(R.string.protection_none))
 
             compose.runOnIdle {
-                repository.update(live.withDeviceInfo(JbdDeviceInfo.EMPTY.withSerialNumber("JBD-123"), null))
+                val device = JbdDeviceInfo.EMPTY.withSerialNumber("JBD-123")
+                    .withRatings(0f, 60f, 1887f)
+                    .withBmsAddress("12 34 56 78 9A BC")
+                repository.update(live.withDeviceInfo(device, null))
             }
             assertParameter(R.string.param_serial_number, "JBD-123")
             assertParameter(R.string.param_barcode, unread)
+            assertParameter(R.string.param_bms_address, "12 34 56 78 9A BC")
+            assertParameter(R.string.param_rated_charge_current, activity.getString(R.string.format_value_current_2, 0f))
+            assertParameter(R.string.param_rated_discharge_current, activity.getString(R.string.format_value_current_2, 60f))
+            assertParameter(R.string.param_rated_discharge_power, activity.getString(R.string.format_value_power_1, 1887f))
 
             compose.runOnIdle { repository.update(live.withConnectionState(ConnectionState.PARSE_ERROR, true, error)) }
             compose.onNodeWithText(lastReadings, substring = true).performScrollTo().assertIsDisplayed()

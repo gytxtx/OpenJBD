@@ -9,7 +9,9 @@ class JbdDeviceInfo(
     @JvmField val bmsAddress: String,
     @JvmField val ratedChargeCurrentA: Float,
     @JvmField val ratedDischargeCurrentA: Float,
-    @JvmField val ratedDischargePowerW: Float
+    @JvmField val ratedDischargePowerW: Float,
+    @JvmField val hasRatings: Boolean =
+        ratedChargeCurrentA > 0f || ratedDischargeCurrentA > 0f || ratedDischargePowerW > 0f
 ) {
     companion object {
         @JvmField
@@ -32,7 +34,8 @@ class JbdDeviceInfo(
         copy(
             ratedChargeCurrentA = chargeCurrentA,
             ratedDischargeCurrentA = dischargeCurrentA,
-            ratedDischargePowerW = dischargePowerW
+            ratedDischargePowerW = dischargePowerW,
+            hasRatings = true
         )
 
     fun copy(
@@ -44,10 +47,11 @@ class JbdDeviceInfo(
         bmsAddress: String = this.bmsAddress,
         ratedChargeCurrentA: Float = this.ratedChargeCurrentA,
         ratedDischargeCurrentA: Float = this.ratedDischargeCurrentA,
-        ratedDischargePowerW: Float = this.ratedDischargePowerW
+        ratedDischargePowerW: Float = this.ratedDischargePowerW,
+        hasRatings: Boolean = this.hasRatings
     ) = JbdDeviceInfo(
         serialNumber, barcode, batteryModel, manufacturer, bmsModel, bmsAddress,
-        ratedChargeCurrentA, ratedDischargeCurrentA, ratedDischargePowerW
+        ratedChargeCurrentA, ratedDischargeCurrentA, ratedDischargePowerW, hasRatings
     )
 
     fun hasAnyField(): Boolean =
@@ -57,7 +61,5 @@ class JbdDeviceInfo(
                 || manufacturer.isNotEmpty()
                 || bmsModel.isNotEmpty()
                 || bmsAddress.isNotEmpty()
-                || ratedChargeCurrentA > 0f
-                || ratedDischargeCurrentA > 0f
-                || ratedDischargePowerW > 0f
+                || hasRatings
 }

@@ -251,6 +251,7 @@ private data class Parameter(val title: Int, val value: String, val stacked: Boo
 
 private fun Context.parameterGroups(info: JbdBasicInfo, device: JbdDeviceInfo?): List<ParameterGroup> {
     val unread = getString(R.string.param_unread)
+    val ratings = device?.takeIf { it.hasRatings }
     val learnedCapacity = if (info.hasLearnCapacity) {
         getString(R.string.format_value_capacity_2, info.learnCapacityAh)
     } else unread
@@ -271,6 +272,7 @@ private fun Context.parameterGroups(info: JbdBasicInfo, device: JbdDeviceInfo?):
             Parameter(R.string.param_bms_version, info.softwareVersion),
             Parameter(R.string.param_manufacturing_date, info.productionDate),
             Parameter(R.string.param_bms_model, device?.bmsModel.orEmpty().ifEmpty { unread }, stacked = true),
+            Parameter(R.string.param_bms_address, device?.bmsAddress.orEmpty().ifEmpty { unread }, stacked = true),
             Parameter(R.string.param_manufacturer, device?.manufacturer.orEmpty().ifEmpty { unread }, stacked = true),
             Parameter(R.string.param_barcode, device?.barcode.orEmpty().ifEmpty { unread }, stacked = true)
         )),
@@ -285,6 +287,12 @@ private fun Context.parameterGroups(info: JbdBasicInfo, device: JbdDeviceInfo?):
             Parameter(R.string.param_pack_voltage, getString(R.string.format_value_voltage_2, info.totalVoltage)),
             Parameter(R.string.param_pack_current, getString(R.string.format_value_current_2, info.current)),
             Parameter(R.string.param_pack_power, getString(R.string.format_value_power_1, info.totalVoltage * info.current)),
+            Parameter(R.string.param_rated_charge_current,
+                ratings?.let { getString(R.string.format_value_current_2, it.ratedChargeCurrentA) } ?: unread),
+            Parameter(R.string.param_rated_discharge_current,
+                ratings?.let { getString(R.string.format_value_current_2, it.ratedDischargeCurrentA) } ?: unread),
+            Parameter(R.string.param_rated_discharge_power,
+                ratings?.let { getString(R.string.format_value_power_1, it.ratedDischargePowerW) } ?: unread),
             Parameter(R.string.param_cell_count, getString(R.string.format_value_integer, info.cellCount)),
             Parameter(R.string.param_ntc_count, getString(R.string.format_value_integer, info.ntcCount)),
             Parameter(R.string.param_charge_mos, onOff(info.chargeEnabled)),
