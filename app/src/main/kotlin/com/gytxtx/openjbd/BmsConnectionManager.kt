@@ -165,7 +165,6 @@ class BmsConnectionManager @Inject constructor(
                 return
             }
             connected = true
-            reconnectAttempts = 0
             updateState { it.withConnectionState(ConnectionState.DISCOVERING_SERVICES, true, getString(R.string.status_connected_discovering)) }
             scheduleSetupTimeout()
             if (!gatt.discoverServices()) {
@@ -257,9 +256,29 @@ class BmsConnectionManager @Inject constructor(
 
     @MainThread
     fun setAutoReconnect(enabled: Boolean, address: String?, name: String?) {
-        autoReconnectEnabled = enabled; autoReconnectAddress = address; autoReconnectName = if (name.isNullOrEmpty()) address else name
-        if (!enabled) { handler.removeCallbacks(reconnectRunnable); reconnectScheduled = false; reconnectAttempts = 0 }
+        autoReconnectEnabled = enabled
+        autoReconnectAddress = address
+        autoReconnectName = if (name.isNullOrEmpty()) address else name
+        if (!shouldAutoReconnect()) {
+            handler.removeCallbacks(reconnectRunnable)
+            val wasWaiting = reconnectScheduled
+            reconnectScheduled = false
+            reconnectAttempts = 0
+            if (wasWaiting) {
+                publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_reconnect_cancelled))
+            }
+        }
     }
+
+    @MainThread
+    internal fun canStartSavedConnection(): Boolean {
+        val snapshot = repository.getSnapshot()
+        return !snapshot.connected && snapshot.connectionState != ConnectionState.CONNECTING &&
+            snapshot.connectionState != ConnectionState.WAITING_RECONNECT
+    }
+
+    @MainThread
+    internal fun canAutoConnectOnLaunch(): Boolean = !intentionalDisconnect && canStartSavedConnection()
 
     @MainThread
     fun connect(address: String, name: String?) = connectInternal(address, name, false)
@@ -267,7 +286,7 @@ class BmsConnectionManager @Inject constructor(
     @SuppressLint("MissingPermission")
     private fun connectInternal(address: String?, name: String?, reconnect: Boolean) {
         handler.removeCallbacks(reconnectRunnable); reconnectScheduled = false; intentionalDisconnect = false
-        if (!reconnect) { reconnectAttempts = 0; extendedInfoRequested = false }
+        if (!reconnect) reconnectAttempts = 0
         if (adapter == null) { handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_UNAVAILABLE, getString(R.string.status_bluetooth_unavailable), reconnect); return }
         if (!hasConnectPermission()) { handleConnectPrecheckFailure(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required), reconnect); return }
         if (!adapter!!.isEnabled) { handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_OFF, getString(if (reconnect) R.string.status_auto_connect_bluetooth_off else R.string.status_bluetooth_off), reconnect); return }
@@ -314,6 +333,7 @@ class BmsConnectionManager @Inject constructor(
         gatt = null
         connected = false
         notificationsEnabled = false
+        extendedInfoRequested = false
         writeInFlight = false
         pendingResponse = null
         currentCommand = null
@@ -345,6 +365,7 @@ class BmsConnectionManager @Inject constructor(
     private fun startReading() {
         handler.removeCallbacks(setupTimeoutRunnable)
         notificationsEnabled = true
+        reconnectAttempts = 0
         updateState { it.withConnectionState(ConnectionState.READY, true, getString(R.string.status_ready_reading)) }
         handler.removeCallbacks(pollRunnable); handler.postDelayed(pollRunnable, 500L)
     }

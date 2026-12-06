@@ -51,12 +51,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-        val snapshot = repository.getSnapshot()
-        if (!snapshot.connected && snapshot.connectionState != ConnectionState.CONNECTING &&
-            snapshot.connectionState != ConnectionState.WAITING_RECONNECT
-        ) {
-            maybeAutoConnect()
-        }
+        if (connectionManager.canAutoConnectOnLaunch()) maybeAutoConnect()
     }
 
     @Suppress("DEPRECATION")
@@ -103,7 +98,7 @@ class MainActivity : AppCompatActivity() {
     private fun changeAutoConnect(enabled: Boolean) {
         AppSettings.setAutoConnectEnabled(this, enabled)
         configureAutoReconnect()
-        if (enabled && !repository.getSnapshot().connected) maybeAutoConnect(reportMissingDevice = false)
+        if (enabled && connectionManager.canStartSavedConnection()) maybeAutoConnect(reportMissingDevice = false)
     }
 
     @Suppress("DEPRECATION")
