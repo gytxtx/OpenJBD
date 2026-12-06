@@ -104,9 +104,9 @@ response:
 
 - `CMD_FACTORY_MODE=0x00`, `openFactoryMode` `0x5A 0x00 0x02 0x56 0x78`.
 - `CMD_CLOSE_FACTORY_MODE=0x01`, `closeFactoryMode` `0x5A 0x01 0x02 0x00 0x00`.
-- 首轮 `enqueuePollCycle` `extendedInfoRequested=false`: open factory → `0x16` → `0xA2` → `0xA0` → `0xA1` → `readExtendedParams(117,8)` → `readExtendedParams(170,6)` → `readExtendedParams(176,8)` → close factory. `extendedInfoRequested=true`; new non-reconnect `connect` resets.
+- 首轮在 `extendedInfoRequested=false` 时通过 `enqueuePollCycle` 入队。进入工厂模式后依次读取 `0x16`、`0xA2`、`0xA0`、`0xA1`，再调用 `readExtendedParams(117, 4)`、`readExtendedParams(170, 6)`、`readExtendedParams(176, 8)`，最后退出工厂模式。首轮入队后将 `extendedInfoRequested` 置为 `true`，发起新连接时重置，自动重连时保留。
 - `readExtendedParams(start,length)` `0xA5 0xFA start_hi start_lo len`.
-- `EXT_RATINGS_START=117`, len8; `EXT_BMS_ADDRESS_START=170`, len6; `EXT_BMS_MODEL_START=176`, len8.
+- `EXT_RATINGS_START=117` 请求计数为 `4`，响应数据区需要至少 8 字节。`EXT_BMS_ADDRESS_START=170` 和 `EXT_BMS_MODEL_START=176` 的请求计数分别为 `6` 和 `8`。
 - `applyExtendedParams` `params.start`, `params.data.size>=8`, `u16(2) ratedDischargeCurrent`, `u16(4) ratedChargeCurrent`, `u16(6) ratedDischargePower`, `withRatings`, `withBmsAddress(hexFromBytes)`, `withBmsModel(textFromBytes)`.
 - `JbdDeviceInfo` `serialNumber`, `barcode`, `batteryModel`, `manufacturer`, `bmsModel`, `bmsAddress`, `ratedChargeCurrentA`, `ratedDischargeCurrentA`, `ratedDischargePowerW`; `EMPTY`, `with*`, `copy`, `hasAnyField`.
 - **read-only**: `docs` says factory only read extended read-only info; no user-facing parameter modification/calibration/OTA.
@@ -129,8 +129,8 @@ OpenJBD `JbdParser.parseBasicInfo` 要求 `command==0x03`, `status==0`, `payload
 | offset | OpenJBD | 原版 `BMSBaseInfoCMDEntity` | 差异 |
 |---|---|---|---|
 | 0 | `totalVoltage=u16/100f` | `totalVoltage` `/100f` | same |
-| 2 | `current=s16/100f`; marker `136→/10f` | `current` `(content[2]<<8)+(content[3]&255)` `/100f`; marker `136→/10f` | OpenJBD 显式 `s16`; 原版 no `s16` mask 修正 current/nominal |
-| 4 | `remainingAh=u16/100f`; marker `136→/10f` | `remaindPower` `/100f`; `f<0+655.36`; marker `136→/10f` | OpenJBD `u16`; original `remaindPower` name + `+655.36`; `learnedOrNominalAh` |
+| 2 | `current=s16/100f`，标记 `136` 时除以 `10` | 有符号高字节左移后加无符号低字节，再按相同条件缩放 | 两种有符号解码等价 |
+| 4 | `remainingAh=u16/100f`，标记 `136` 时以无符号值除以 `10` | 默认除以 `100` 后对负值加 `655.36`，标记 `136` 时直接用有符号值除以 `10` | 标记为 `136` 且原始值最高位为 `1` 时，原版会得出负值 |
 | 6 | `nominalAh=u16/100f` | `nominalPower` `/100f`; `f2<0+655.36` | naming + signed handling difference; `nominalAh` vs `nominalPower`; `learnCapacityAh` |
 | 8 | `cycleCount=u16` | `cycleTimes` | naming |
 | 10 | `productionDate=2000+(v>>9)`, `(v>>5)&0x0F`, `v&0x1F`, `YYYY-M-D` | `formatProductDate`, `BleproductDate`, `productDate`, `mManufactureDateCMD`, `0x15` | same base field; `0x15` not sent in OpenJBD |
@@ -141,7 +141,7 @@ OpenJBD `JbdParser.parseBasicInfo` 要求 `command==0x03`, `status==0`, `payload
 | 20 | `fetState bit0 chargeEnabled bit1 dischargeEnabled` | `formatFetState`, `chargeSwithOnOff`, `outputSwitchOnOff`, `fetState` | naming; original can write |
 | 21 | `cellCount=u8` | `serial`; `BleUtils.mSerial`; `NowFragment.serial`; `avgVoltage=totalVoltage/serial` | **original `serial`=cell count**, not BLE serial number |
 | 22 | `ntcCount=u8` | `ntcNum` | naming |
-| 23+2*ntc | NTC `(u16-2731)/10f` C; `temperaturesC`; `TemperatureGrid` C/F; `temperature_delta`; `MOS probe` | `formatTemp`, `tempList`, `BleCommand.TemperatureConversion`, `SendTemperatureConversion`, `BMSAdjustCMDEntity.setTempContent`, `NowFragment.formatTemp`, `BleChartHelper`, `humiditynum` | OpenJBD `temperaturesC`; original `tempList`; `BleCommand.SendTemperatureConversion(i)=i*10+2731`; `TemperatureConversion(raw)=(raw-2731)/10`; original `txt_humidity` |
+| `23 + 2*i`（`0 <= i < ntcCount`） | 大端 `u16`，摄氏值为 `(raw - 2731) / 10f` | `BMSBaseInfoCMDEntity.formatParams` 读取基准 `22 + 2*i` 后的第 1、2 字节，`formatTemp` 使用相同换算式 | 正常帧的字节位置与换算一致 |
 | extraStart=23+2*ntc | `hasExtendedInfo`, `extensionMarker`; `param_extension_marker` | `humidity`, `NowFragment.humiditynum`, `txt_humidity`; marker `136` | **`extensionMarker` vs `humidity` naming**; original `humiditynum` not assigned in read output; `extensionMarker==136` scaling in both |
 | +1 | `alter`, `hasExtendedInfo`, `param_alter` | `alter` | same |
 | +3 | `learnCapacityAh=u16/100`, `hasLearnCapacity=learnCapacityAh>0`, `learnedOrNominalAh`, `param_learn_capacity` | `learnCapacity`, `BleUtils.learnCapacity`, `SetChargingIcon` | naming + `learnedOrNominalAh` |
@@ -175,4 +175,4 @@ OpenJBD `protectionStates`, `protectionSummary`, `activeProtectionLabels`, `prot
 
 - OpenJBD `GB2312`, `parseText`, `parseSerialNumber` `u16`, `textFromBytes`, `hexFromBytes`, `replace`, `trim`, `JbdParseException`, `PARSE_ERROR`, `JbdFrameAssembler` drop malformed, `JbdParser` nonzero status, `JbdFrame` boundary/checksum.
 - 原版 `gb2312`, `UnsupportedEncodingException`, `formatParams=false`, `readFailed`, `readComplete`, `IllegalArgumentException("数据不对,不显示ui")`, `RESPONSE_*`, EventBus, no `JbdParseException`, no `PARSE_ERROR`; `BMSParamsCMDEntity.formatString` uses UTF-8 in one place while others use `gb2312`.
-- **原版读到的实现细节**：`BMSBaseInfoCMDEntity` temp offset uses `(i2*2)+22`, likely off-by-one vs `23+2*i`; `nominalPower` `+655.36` if negative; `protectionStateIndex`; `humiditynum`; `CommandRunThread.run` not restored. OpenJBD `23 + i*2`, `s16`, no retry. These are differences, not runtime verification.
+- **原版静态实现细节**。两边从偏移 `23 + 2*i` 开始读取 NTC。原版对负的 `nominalPower` 加 `655.36`，并保留 `protectionStateIndex` 和 `humiditynum`。`CommandRunThread.run` 的反编译结果缺少方法体。

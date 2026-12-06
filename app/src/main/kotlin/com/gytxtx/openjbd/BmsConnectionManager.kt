@@ -64,7 +64,8 @@ class BmsConnectionManager @Inject constructor(
         if (!connected || writeInFlight || currentCommand != null || commandQueue.isNotEmpty()) {
             return@Runnable
         }
-        enqueuePollCycle()
+        enqueuePollCycle(commandQueue, includeExtendedInfo = !extendedInfoRequested)
+        extendedInfoRequested = true
         drainCommandQueue()
     }
 
@@ -229,23 +230,6 @@ class BmsConnectionManager @Inject constructor(
         handler.removeCallbacks(pollRunnable); handler.postDelayed(pollRunnable, 500L)
     }
 
-    private fun enqueuePollCycle() {
-        commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BASIC_INFO, CommandKind.BASIC_INFO))
-        commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_CELL_VOLTAGE, CommandKind.CELL_VOLTAGES))
-        if (!extendedInfoRequested) {
-            extendedInfoRequested = true
-            commandQueue.addLast(CommandRequest(JbdCommands.CMD_FACTORY_MODE, CommandKind.FACTORY_MODE, JbdCommands.openFactoryMode()))
-            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_SERIAL_NUMBER, CommandKind.SERIAL_NUMBER))
-            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BARCODE, CommandKind.BARCODE))
-            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_MANUFACTURER, CommandKind.MANUFACTURER))
-            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BATTERY_MODEL, CommandKind.BATTERY_MODEL))
-            commandQueue.addLast(CommandRequest(JbdCommands.CMD_EXTENDED_PARAMS, CommandKind.EXT_RATINGS, JbdCommands.readExtendedParams(EXT_RATINGS_START, 8)))
-            commandQueue.addLast(CommandRequest(JbdCommands.CMD_EXTENDED_PARAMS, CommandKind.EXT_BMS_ADDRESS, JbdCommands.readExtendedParams(EXT_BMS_ADDRESS_START, 6)))
-            commandQueue.addLast(CommandRequest(JbdCommands.CMD_EXTENDED_PARAMS, CommandKind.EXT_BMS_MODEL, JbdCommands.readExtendedParams(EXT_BMS_MODEL_START, 8)))
-            commandQueue.addLast(CommandRequest(JbdCommands.CMD_CLOSE_FACTORY_MODE, CommandKind.CLOSE_FACTORY_MODE, JbdCommands.closeFactoryMode()))
-        }
-    }
-
     private fun drainCommandQueue() {
         if (!connected || writeInFlight || currentCommand != null) return
         val request = commandQueue.pollFirst() ?: run { handler.removeCallbacks(pollRunnable); handler.postDelayed(pollRunnable, refreshIntervalMs); return }
@@ -392,9 +376,9 @@ class BmsConnectionManager @Inject constructor(
         }
     }
 
-    private enum class CommandKind { BASIC_INFO, CELL_VOLTAGES, FACTORY_MODE, CLOSE_FACTORY_MODE, SERIAL_NUMBER, BARCODE, MANUFACTURER, BATTERY_MODEL, EXT_RATINGS, EXT_BMS_ADDRESS, EXT_BMS_MODEL }
+    internal enum class CommandKind { BASIC_INFO, CELL_VOLTAGES, FACTORY_MODE, CLOSE_FACTORY_MODE, SERIAL_NUMBER, BARCODE, MANUFACTURER, BATTERY_MODEL, EXT_RATINGS, EXT_BMS_ADDRESS, EXT_BMS_MODEL }
 
-    private class CommandRequest(val responseCommand: Byte, val kind: CommandKind, val command: ByteArray) {
+    internal class CommandRequest(val responseCommand: Byte, val kind: CommandKind, val command: ByteArray) {
         companion object { fun read(command: Byte, kind: CommandKind) = CommandRequest(command, kind, JbdCommands.readCommand(command)) }
     }
 
@@ -405,5 +389,27 @@ class BmsConnectionManager @Inject constructor(
         private const val EXT_RATINGS_START = 117
         private const val EXT_BMS_ADDRESS_START = 170
         private const val EXT_BMS_MODEL_START = 176
+
+        internal fun enqueuePollCycle(commandQueue: ArrayDeque<CommandRequest>, includeExtendedInfo: Boolean) {
+            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BASIC_INFO, CommandKind.BASIC_INFO))
+            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_CELL_VOLTAGE, CommandKind.CELL_VOLTAGES))
+            if (!includeExtendedInfo) return
+
+            commandQueue.addLast(CommandRequest(JbdCommands.CMD_FACTORY_MODE, CommandKind.FACTORY_MODE, JbdCommands.openFactoryMode()))
+            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_SERIAL_NUMBER, CommandKind.SERIAL_NUMBER))
+            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BARCODE, CommandKind.BARCODE))
+            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_MANUFACTURER, CommandKind.MANUFACTURER))
+            commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BATTERY_MODEL, CommandKind.BATTERY_MODEL))
+            commandQueue.addLast(
+                CommandRequest(
+                    JbdCommands.CMD_EXTENDED_PARAMS,
+                    CommandKind.EXT_RATINGS,
+                    JbdCommands.readExtendedParams(EXT_RATINGS_START, 4)
+                )
+            )
+            commandQueue.addLast(CommandRequest(JbdCommands.CMD_EXTENDED_PARAMS, CommandKind.EXT_BMS_ADDRESS, JbdCommands.readExtendedParams(EXT_BMS_ADDRESS_START, 6)))
+            commandQueue.addLast(CommandRequest(JbdCommands.CMD_EXTENDED_PARAMS, CommandKind.EXT_BMS_MODEL, JbdCommands.readExtendedParams(EXT_BMS_MODEL_START, 8)))
+            commandQueue.addLast(CommandRequest(JbdCommands.CMD_CLOSE_FACTORY_MODE, CommandKind.CLOSE_FACTORY_MODE, JbdCommands.closeFactoryMode()))
+        }
     }
 }

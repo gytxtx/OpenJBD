@@ -17,7 +17,7 @@
 
 ## 2. 解析差异
 
-- `current`: OpenJBD `s16`; original no `s16` mask for `current`; `nominalPower` `<0 +655.36`; `remaindPower` `<0 +655.36`.
+- `current` 在两边都是有符号 16 位值。标记为 `136` 时，两边的剩余容量都改除以 `10`，原版这条分支使用有符号值，OpenJBD 使用无符号值。
 - `nominalAh` vs `nominalPower`; `remainingAh` vs `remaindPower`; `learnCapacityAh` vs `learnCapacity`; `learnedOrNominalAh`.
 - `hasLearnCapacity=learnCapacityAh>0`; original `learnCapacity`; `SetChargingIcon`.
 - `balanceState`: OpenJBD `u16(12)<<16 or u16(14)`; original `c12|c13|c14|c15`; `balanceStates` `[1],[0],[3],[2]`; `cellCount`.
@@ -31,7 +31,7 @@
 
 ## 3. 原版实现细节 / 已知静态差异
 
-- **`BMSBaseInfoCMDEntity` temp offset**：read `(i2*2)+22`; OpenJBD `23 + i*2`. likely original off-by-one; not runtime verified.
+- **NTC 温度偏移已核实**。原版 `BMSBaseInfoCMDEntity.formatParams` 从基准 `22 + 2*i` 的 `+1`、`+2` 取字节，OpenJBD 从 `23 + 2*i` 取两个字节，实际位置一致。
 - **`humiditynum`**: `NowFragment.humiditynum=0`; `humiditynum` not assigned in read output; `BMSBaseInfoCMDEntity.humidity` exists; `txt_humidity`; OpenJBD no `humidity`.
 - **`nominalPower`**: `<0 +655.36`; `remaindPower` `<0 +655.36`; `nominalPower` naming; OpenJBD `u16`.
 - **`protectionStateIndex`**: original `protectionStateIndex` last triggered; `NowFragment.setProtectionState` first; OpenJBD `protectionStates` all.

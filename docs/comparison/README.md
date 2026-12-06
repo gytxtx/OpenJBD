@@ -19,10 +19,11 @@
 | [05-feature-differences.md](05-feature-differences.md) | 功能矩阵：原版完整管理/配置/云/OTA vs OpenJBD 只读本地监视 |
 | [06-settings-permissions-differences.md](06-settings-permissions-differences.md) | 设置键、本地化、主题、权限、Manifest、打包差异 |
 | [07-notable-differences-and-open-questions.md](07-notable-differences-and-open-questions.md) | 需要确认的协议/实现差异、原版特殊点、潜在缺口 |
+| [08-protocol-verification.md](08-protocol-verification.md) | 小象电动 Android 3.2.052 的协议复核、厂家样帧和验证范围 |
 
 ## 总体结论
 
-1. **协议核心高度兼容**：BLE `FF00/FF01/FF02`, `CCCD 0x02902`, `0xDD/0x77`, `0xA5/0x5A`, checksum, `0x03/0x04`, `0x00/0x01`, `0xFA`, GB2312 等主链路一致。
+1. **基础监控协议一致**。两边采用 BLE `FF00/FF01/FF02`、`CCCD 0x2902`、`0xDD/0x77` 帧和相同的 `0x03/0x04` 基础读取。`0xFA` 额定参数请求已对齐，扩展信息的读取时机和部分字段处理仍有差异。[协议复核](08-protocol-verification.md)
 2. **能力收缩**：OpenJBD 不发送 `0x5A` 用户级写命令，不做参数修改、校准、OTA、BLE 密码、原始透传；原版具备完整读写 BMS。
 3. **无云无账号**：OpenJBD 无 `INTERNET`, 无登录/云/Umeng/网络框架；原版 `cloud.jiabaida.com`, `Netty`, `Retrofit/OkHttp`, 登录、绑定、云权限、历史同步。
 4. **UI 完全不同**：原版 AppCompat + XML + `ViewPager` 五 Tab + 大量配置/控制页面；OpenJBD Compose Material 3 三 Tab + 全屏仪表盘，不展示全部原版页面。
