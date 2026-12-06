@@ -87,6 +87,7 @@
     <string name="status_all_readings_stale">暂无新的 BMS 读数</string>
     <string name="status_basic_readings_stale">暂无新的 BMS 基础读数</string>
     <string name="status_cell_readings_stale">暂无新的单体电压</string>
+    <string name="status_factory_close_failed">无法确认 BMS 已退出工厂模式</string>
     <string name="status_write_timeout">等待蓝牙写入确认超时</string>
     <string name="status_connection_lost">连接已断开。</string>
     <string name="status_reconnecting">%1$s %2$d 秒后自动重连…</string>

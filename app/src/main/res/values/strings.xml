@@ -88,6 +88,7 @@
     <string name="status_all_readings_stale">No fresh BMS readings</string>
     <string name="status_basic_readings_stale">No fresh BMS summary readings</string>
     <string name="status_cell_readings_stale">No fresh cell voltages</string>
+    <string name="status_factory_close_failed">Could not confirm that BMS factory mode closed</string>
     <string name="status_write_timeout">Timed out waiting for the Bluetooth write</string>
     <string name="status_connection_lost">Connection lost.</string>
     <string name="status_reconnecting">%1$s Reconnecting in %2$d seconds…</string>

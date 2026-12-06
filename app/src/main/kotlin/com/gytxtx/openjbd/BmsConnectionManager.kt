@@ -78,7 +78,7 @@ class BmsConnectionManager @Inject constructor(
         if (writeInFlight) {
             failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_write_timeout))
         } else {
-            failCommand(request)
+            failCommand(request, responseTimedOut = true)
         }
     }
 
@@ -392,7 +392,7 @@ class BmsConnectionManager @Inject constructor(
         if (!notificationsEnabled) return
         val frames = frameAssembler.append(value)
         val request = currentCommand ?: return
-        val frame = frames.firstOrNull { it.command == (request.responseCommand.toInt() and 0xFF) } ?: return
+        val frame = frames.firstOrNull(request::matches) ?: return
         if (writeInFlight) {
             if (pendingResponse == null) pendingResponse = frame
         } else {
@@ -411,44 +411,66 @@ class BmsConnectionManager @Inject constructor(
                     val voltages = JbdParser.parseCellVoltages(frame)
                     updateState { it.withCellVoltages(voltages, it.status) }
                 }
-                else -> handleDeviceInfoFrame(frame)
+                CommandKind.FACTORY_MODE, CommandKind.CLOSE_FACTORY_MODE -> {
+                    if (frame.status != 0) {
+                        failCommand(request)
+                        return
+                    }
+                }
+                else -> handleDeviceInfoFrame(request.kind, frame)
             }
         } catch (error: JbdParseException) {
-            markTelemetryStale(request)
-            updateState { it.withConnectionState(ConnectionState.PARSE_ERROR, connected, getString(R.string.status_parse_error, error.message)) }
+            if (markTelemetryStale(request)) {
+                updateState { it.withConnectionState(ConnectionState.PARSE_ERROR, connected, getString(R.string.status_parse_error, error.message)) }
+            }
         }
         completeCurrentCommand()
     }
 
-    private fun failCommand(request: CommandRequest) {
-        markTelemetryStale(request)
+    private fun failCommand(request: CommandRequest, responseTimedOut: Boolean = false) {
+        when (request.kind) {
+            CommandKind.FACTORY_MODE -> {
+                // An acknowledged write with no response may have opened factory mode.
+                // Keep the close command in this case, but skip the optional reads.
+                while (commandQueue.peekFirst()?.kind?.let { it != CommandKind.CLOSE_FACTORY_MODE } == true) {
+                    commandQueue.removeFirst()
+                }
+                if (!responseTimedOut && commandQueue.peekFirst()?.kind == CommandKind.CLOSE_FACTORY_MODE) {
+                    commandQueue.removeFirst()
+                }
+            }
+            CommandKind.CLOSE_FACTORY_MODE -> {
+                failConnection(ConnectionState.ERROR, getString(R.string.status_factory_close_failed))
+                return
+            }
+            else -> markTelemetryStale(request)
+        }
         completeCurrentCommand()
     }
 
-    private fun markTelemetryStale(request: CommandRequest) {
+    private fun markTelemetryStale(request: CommandRequest): Boolean {
         when (request.kind) {
             CommandKind.BASIC_INFO -> updateState { it.withStaleBasicInfo() }
             CommandKind.CELL_VOLTAGES -> updateState { it.withStaleCellVoltages() }
-            else -> Unit
+            else -> return false
         }
+        return true
     }
 
     @Throws(JbdParseException::class)
-    private fun handleDeviceInfoFrame(frame: JbdFrame) {
-        val cmd = currentCommand ?: return
-        if (frame.command != (cmd.responseCommand.toInt() and 0xFF)) return
+    private fun handleDeviceInfoFrame(kind: CommandKind, frame: JbdFrame) {
         updateState { snapshot ->
-            var info: JbdDeviceInfo = snapshot.deviceInfo ?: JbdDeviceInfo.EMPTY
-            when (cmd.kind) {
-                CommandKind.SERIAL_NUMBER -> info = info.withSerialNumber(JbdParser.parseSerialNumber(frame))
-                CommandKind.BARCODE -> info = info.withBarcode(JbdParser.parseText(frame))
-                CommandKind.MANUFACTURER -> info = info.withManufacturer(JbdParser.parseText(frame))
-                CommandKind.BATTERY_MODEL -> info = info.withBatteryModel(JbdParser.parseText(frame))
+            val info = snapshot.deviceInfo ?: JbdDeviceInfo.EMPTY
+            val updated = when (kind) {
+                CommandKind.SERIAL_NUMBER -> info.withSerialNumber(JbdParser.parseSerialNumber(frame))
+                CommandKind.BARCODE -> info.withBarcode(JbdParser.parseText(frame))
+                CommandKind.MANUFACTURER -> info.withManufacturer(JbdParser.parseText(frame))
+                CommandKind.BATTERY_MODEL -> info.withBatteryModel(JbdParser.parseText(frame))
                 CommandKind.EXT_RATINGS, CommandKind.EXT_BMS_ADDRESS, CommandKind.EXT_BMS_MODEL ->
-                    info = applyExtendedParams(info, JbdParser.parseExtendedParams(frame))
-                else -> {}
+                    applyExtendedParams(info, JbdParser.parseExtendedParams(frame))
+                else -> info
             }
-            if (info.hasAnyField()) snapshot.withDeviceInfo(info, snapshot.status) else snapshot
+            if (updated !== info && updated.hasAnyField()) snapshot.withDeviceInfo(updated, snapshot.status) else snapshot
         }
     }
 
@@ -529,8 +551,25 @@ class BmsConnectionManager @Inject constructor(
 
     internal enum class CommandKind { BASIC_INFO, CELL_VOLTAGES, FACTORY_MODE, CLOSE_FACTORY_MODE, SERIAL_NUMBER, BARCODE, MANUFACTURER, BATTERY_MODEL, EXT_RATINGS, EXT_BMS_ADDRESS, EXT_BMS_MODEL }
 
-    internal class CommandRequest(val responseCommand: Byte, val kind: CommandKind, val command: ByteArray) {
-        companion object { fun read(command: Byte, kind: CommandKind) = CommandRequest(command, kind, JbdCommands.readCommand(command)) }
+    internal class CommandRequest(
+        private val responseCommand: Byte,
+        val kind: CommandKind,
+        val command: ByteArray,
+        private val extendedStart: Int? = null
+    ) {
+        fun matches(frame: JbdFrame): Boolean {
+            if (frame.command != (responseCommand.toInt() and 0xFF)) return false
+            val start = extendedStart ?: return true
+            return frame.payload.size >= 2 && JbdParser.u16(frame.payload, 0) == start
+        }
+
+        companion object {
+            fun read(command: Byte, kind: CommandKind) =
+                CommandRequest(command, kind, JbdCommands.readCommand(command))
+
+            fun extended(start: Int, length: Int, kind: CommandKind) =
+                CommandRequest(JbdCommands.CMD_EXTENDED_PARAMS, kind, JbdCommands.readExtendedParams(start, length), start)
+        }
     }
 
     companion object {
@@ -552,15 +591,9 @@ class BmsConnectionManager @Inject constructor(
             commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BARCODE, CommandKind.BARCODE))
             commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_MANUFACTURER, CommandKind.MANUFACTURER))
             commandQueue.addLast(CommandRequest.read(JbdCommands.CMD_BATTERY_MODEL, CommandKind.BATTERY_MODEL))
-            commandQueue.addLast(
-                CommandRequest(
-                    JbdCommands.CMD_EXTENDED_PARAMS,
-                    CommandKind.EXT_RATINGS,
-                    JbdCommands.readExtendedParams(EXT_RATINGS_START, 4)
-                )
-            )
-            commandQueue.addLast(CommandRequest(JbdCommands.CMD_EXTENDED_PARAMS, CommandKind.EXT_BMS_ADDRESS, JbdCommands.readExtendedParams(EXT_BMS_ADDRESS_START, 6)))
-            commandQueue.addLast(CommandRequest(JbdCommands.CMD_EXTENDED_PARAMS, CommandKind.EXT_BMS_MODEL, JbdCommands.readExtendedParams(EXT_BMS_MODEL_START, 8)))
+            commandQueue.addLast(CommandRequest.extended(EXT_RATINGS_START, 4, CommandKind.EXT_RATINGS))
+            commandQueue.addLast(CommandRequest.extended(EXT_BMS_ADDRESS_START, 6, CommandKind.EXT_BMS_ADDRESS))
+            commandQueue.addLast(CommandRequest.extended(EXT_BMS_MODEL_START, 8, CommandKind.EXT_BMS_MODEL))
             commandQueue.addLast(CommandRequest(JbdCommands.CMD_CLOSE_FACTORY_MODE, CommandKind.CLOSE_FACTORY_MODE, JbdCommands.closeFactoryMode()))
         }
     }
