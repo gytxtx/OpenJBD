@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import com.gytxtx.openjbd.ble.BleConstants
 import com.gytxtx.openjbd.data.BmsRepository
@@ -37,6 +38,7 @@ class BmsConnectionManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: BmsRepository
 ) {
+    // All session and command state is confined to the main looper.
     private val handler = Handler(Looper.getMainLooper())
     private val frameAssembler = JbdFrameAssembler()
     private val commandQueue = ArrayDeque<CommandRequest>()
@@ -81,72 +83,115 @@ class BmsConnectionManager @Inject constructor(
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
-        @SuppressLint("MissingPermission")
-        override fun onConnectionStateChange(bluetoothGatt: BluetoothGatt, status: Int, newState: Int) {
-            if (gatt !== bluetoothGatt) { closeGattIfPermitted(bluetoothGatt); return }
-            if (status != BluetoothGatt.GATT_SUCCESS && newState != BluetoothProfile.STATE_DISCONNECTED) {
-                failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_connection_failed, status))
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) =
+            withCurrentGatt(gatt) { handleConnectionStateChange(gatt, status, newState) }
+
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) =
+            withCurrentGatt(gatt) { handleServicesDiscovered(gatt, status) }
+
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            if (characteristic.uuid == BleConstants.NOTIFY_UUID) {
+                val value = characteristic.value?.copyOf() ?: return
+                withCurrentGatt(gatt) { handleIncoming(value) }
+            }
+        }
+
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray
+        ) {
+            if (characteristic.uuid == BleConstants.NOTIFY_UUID) {
+                withCurrentGatt(gatt) { handleIncoming(value) }
+            }
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) = withCurrentGatt(gatt) {
+            if (characteristic.uuid == BleConstants.WRITE_UUID) handleCharacteristicWrite(status)
+        }
+
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) =
+            withCurrentGatt(gatt) {
+                if (descriptor.uuid == BleConstants.CLIENT_CONFIG_UUID &&
+                    descriptor.characteristic.uuid == BleConstants.NOTIFY_UUID
+                ) {
+                    if (status == BluetoothGatt.GATT_SUCCESS) startReading()
+                    else failConnection(ConnectionState.NOTIFICATIONS_FAILED, getString(R.string.status_notifications_failed))
+                }
+            }
+    }
+
+    private fun withCurrentGatt(source: BluetoothGatt, action: () -> Unit) {
+        // Validate after posting, since a connect or disconnect can run before this callback.
+        handler.post {
+            if (gatt === source) action()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun handleConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        if (status != BluetoothGatt.GATT_SUCCESS && newState != BluetoothProfile.STATE_DISCONNECTED) {
+            failConnection(ConnectionState.CONNECTION_FAILED, getString(R.string.status_connection_failed, status))
+            return
+        }
+        if (newState == BluetoothProfile.STATE_CONNECTED) {
+            if (!hasConnectPermission()) {
+                failConnection(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required))
                 return
             }
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                if (!hasConnectPermission()) {
-                    failConnection(ConnectionState.PERMISSION_REQUIRED, getString(R.string.status_auto_connect_permission_required))
-                    return
-                }
-                connected = true
-                reconnectAttempts = 0
-                updateState { it.withConnectionState(ConnectionState.DISCOVERING_SERVICES, true, getString(R.string.status_connected_discovering)) }
-                if (!bluetoothGatt.discoverServices()) {
-                    failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, getString(R.string.status_service_discovery_start_failed))
-                }
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                connected = false; writeInFlight = false; currentCommand = null; commandQueue.clear(); writeCharacteristic = null
-                handler.removeCallbacks(pollRunnable); handler.removeCallbacks(commandTimeoutRunnable); frameAssembler.reset(); gatt = null
-                closeGattIfPermitted(bluetoothGatt)
-                if (!intentionalDisconnect && shouldAutoReconnect()) {
-                    scheduleReconnect(getString(R.string.status_connection_lost))
-                } else if (!intentionalDisconnect) {
-                    publishDisconnected(ConnectionState.CONNECTION_FAILED, getString(R.string.status_connection_lost), true)
-                } else {
-                    publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_select_bms))
-                }
+            connected = true
+            reconnectAttempts = 0
+            updateState { it.withConnectionState(ConnectionState.DISCOVERING_SERVICES, true, getString(R.string.status_connected_discovering)) }
+            if (!gatt.discoverServices()) {
+                failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, getString(R.string.status_service_discovery_start_failed))
+            }
+        } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+            clearSession(disconnect = false)
+            if (!intentionalDisconnect && shouldAutoReconnect()) {
+                scheduleReconnect(getString(R.string.status_connection_lost))
+            } else if (!intentionalDisconnect) {
+                publishDisconnected(ConnectionState.CONNECTION_FAILED, getString(R.string.status_connection_lost), true)
+            } else {
+                publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_select_bms))
             }
         }
+    }
 
-        override fun onServicesDiscovered(bluetoothGatt: BluetoothGatt, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) {
-                failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, getString(R.string.status_service_discovery_failed, status))
-                return
-            }
-            val service = bluetoothGatt.getService(BleConstants.SERVICE_UUID) ?: run {
-                failConnection(ConnectionState.SERVICE_NOT_FOUND, getString(R.string.status_jbd_service_not_found)); return
-            }
-            writeCharacteristic = service.getCharacteristic(BleConstants.WRITE_UUID)
-            val notifyCharacteristic = service.getCharacteristic(BleConstants.NOTIFY_UUID)
-            if (writeCharacteristic == null || notifyCharacteristic == null) {
-                failConnection(ConnectionState.CHARACTERISTICS_NOT_FOUND, getString(R.string.status_jbd_characteristics_not_found)); return
-            }
-            updateState { it.withConnectionState(ConnectionState.ENABLING_NOTIFICATIONS, true, getString(R.string.status_enabling_notifications)) }
-            if (!enableNotifications(bluetoothGatt, notifyCharacteristic)) {
-                failConnection(ConnectionState.NOTIFICATIONS_FAILED, getString(R.string.status_notifications_failed))
-            }
+    private fun handleServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            failConnection(ConnectionState.SERVICE_DISCOVERY_FAILED, getString(R.string.status_service_discovery_failed, status))
+            return
         }
-
-        override fun onCharacteristicChanged(bluetoothGatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) = handleIncoming(characteristic.value)
-
-        override fun onCharacteristicChanged(bluetoothGatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) = handleIncoming(value)
-
-        override fun onCharacteristicWrite(bluetoothGatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            writeInFlight = false
-            if (status == BluetoothGatt.GATT_SUCCESS && currentCommand != null) { handler.removeCallbacks(commandTimeoutRunnable); handler.postDelayed(commandTimeoutRunnable, COMMAND_TIMEOUT_MS) }
-            else { completeCurrentCommand() }
+        val service = gatt.getService(BleConstants.SERVICE_UUID)
+        if (service == null) {
+            failConnection(ConnectionState.SERVICE_NOT_FOUND, getString(R.string.status_jbd_service_not_found))
+            return
         }
+        val write = service.getCharacteristic(BleConstants.WRITE_UUID)
+        val notify = service.getCharacteristic(BleConstants.NOTIFY_UUID)
+        if (write == null || notify == null) {
+            failConnection(ConnectionState.CHARACTERISTICS_NOT_FOUND, getString(R.string.status_jbd_characteristics_not_found))
+            return
+        }
+        writeCharacteristic = write
+        updateState { it.withConnectionState(ConnectionState.ENABLING_NOTIFICATIONS, true, getString(R.string.status_enabling_notifications)) }
+        if (!enableNotifications(gatt, notify)) {
+            failConnection(ConnectionState.NOTIFICATIONS_FAILED, getString(R.string.status_notifications_failed))
+        }
+    }
 
-        @SuppressLint("MissingPermission")
-        override fun onDescriptorWrite(bluetoothGatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            if (gatt !== bluetoothGatt) { closeGattIfPermitted(bluetoothGatt); return }
-            if (status == BluetoothGatt.GATT_SUCCESS) startReading()
-            else failConnection(ConnectionState.NOTIFICATIONS_FAILED, getString(R.string.status_notifications_failed))
+    private fun handleCharacteristicWrite(status: Int) {
+        writeInFlight = false
+        if (status == BluetoothGatt.GATT_SUCCESS && currentCommand != null) {
+            handler.removeCallbacks(commandTimeoutRunnable)
+            handler.postDelayed(commandTimeoutRunnable, COMMAND_TIMEOUT_MS)
+        } else {
+            completeCurrentCommand()
         }
     }
 
@@ -155,14 +200,16 @@ class BmsConnectionManager @Inject constructor(
         adapter = manager?.adapter
     }
 
+    @MainThread
     fun refreshLocalizedStatus() {
         updateState { it.withConnectionState(it.connectionState, it.connected, localizedStatus(it)) }
     }
 
-    fun isConnected(): Boolean = connected
+    fun isConnected(): Boolean = repository.getSnapshot().connected
 
-    fun connectedDeviceName(): String? = connectedDeviceName
+    fun connectedDeviceName(): String? = repository.getSnapshot().deviceName
 
+    @MainThread
     fun setRefreshInterval(intervalMs: Long) {
         val interval = maxOf(1000L, intervalMs)
         if (refreshIntervalMs == interval) return
@@ -170,11 +217,13 @@ class BmsConnectionManager @Inject constructor(
         if (connected) { handler.removeCallbacks(pollRunnable); handler.post(pollRunnable) }
     }
 
+    @MainThread
     fun setAutoReconnect(enabled: Boolean, address: String?, name: String?) {
         autoReconnectEnabled = enabled; autoReconnectAddress = address; autoReconnectName = if (name.isNullOrEmpty()) address else name
         if (!enabled) { handler.removeCallbacks(reconnectRunnable); reconnectScheduled = false; reconnectAttempts = 0 }
     }
 
+    @MainThread
     fun connect(address: String, name: String?) = connectInternal(address, name, false)
 
     @SuppressLint("MissingPermission")
@@ -191,8 +240,10 @@ class BmsConnectionManager @Inject constructor(
         catch (_: IllegalArgumentException) { publishDisconnected(ConnectionState.INVALID_DEVICE, getString(R.string.status_auto_connect_invalid_device), true) }
     }
 
+    @MainThread
     fun disconnect() = disconnectInternal(true)
 
+    @MainThread
     fun cancelReconnect() {
         handler.removeCallbacks(reconnectRunnable)
         if (!reconnectScheduled && repository.getSnapshot().connectionState != ConnectionState.WAITING_RECONNECT) return
@@ -200,20 +251,33 @@ class BmsConnectionManager @Inject constructor(
         publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_reconnect_cancelled))
     }
 
-    @SuppressLint("MissingPermission")
     private fun disconnectInternal(publishState: Boolean) {
         if (publishState) intentionalDisconnect = true
-        handler.removeCallbacks(reconnectRunnable); reconnectScheduled = false; handler.removeCallbacks(pollRunnable)
-        connected = false; writeInFlight = false; currentCommand = null; commandQueue.clear(); writeCharacteristic = null
-        handler.removeCallbacks(commandTimeoutRunnable); frameAssembler.reset()
-        if (gatt != null) { if (hasConnectPermission()) { gatt!!.disconnect(); gatt!!.close() }; gatt = null }
+        handler.removeCallbacks(reconnectRunnable)
+        reconnectScheduled = false
+        clearSession(disconnect = true)
         if (publishState) publishDisconnected(ConnectionState.DISCONNECTED, getString(R.string.status_select_bms))
     }
 
-    private fun hasConnectPermission(): Boolean = Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-
     @SuppressLint("MissingPermission")
-    private fun closeGattIfPermitted(bluetoothGatt: BluetoothGatt) { if (hasConnectPermission()) bluetoothGatt.close() }
+    private fun clearSession(disconnect: Boolean) {
+        val previousGatt = gatt
+        gatt = null
+        connected = false
+        writeInFlight = false
+        currentCommand = null
+        commandQueue.clear()
+        writeCharacteristic = null
+        handler.removeCallbacks(pollRunnable)
+        handler.removeCallbacks(commandTimeoutRunnable)
+        frameAssembler.reset()
+        if (previousGatt != null && hasConnectPermission()) {
+            if (disconnect) previousGatt.disconnect()
+            previousGatt.close()
+        }
+    }
+
+    private fun hasConnectPermission(): Boolean = Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission")
     private fun enableNotifications(bluetoothGatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic): Boolean {
@@ -248,28 +312,25 @@ class BmsConnectionManager @Inject constructor(
 
     private fun handleIncoming(value: ByteArray) {
         val frames = frameAssembler.append(value)
-        if (frames.isEmpty()) return
-        handler.post {
-            for (frame in frames) {
-                try {
-                    when (frame.command) {
-                        JbdCommands.CMD_BASIC_INFO.toInt() and 0xFF -> {
-                            val info = JbdParser.parseBasicInfo(frame)
-                            updateState { it.withBasicInfo(info, getString(R.string.status_ready_reading)) }
-                        }
-                        JbdCommands.CMD_CELL_VOLTAGE.toInt() and 0xFF -> {
-                            val voltages = JbdParser.parseCellVoltages(frame)
-                            updateState { it.withCellVoltages(voltages, it.status) }
-                        }
-                        else -> handleDeviceInfoFrame(frame)
+        for (frame in frames) {
+            try {
+                when (frame.command) {
+                    JbdCommands.CMD_BASIC_INFO.toInt() and 0xFF -> {
+                        val info = JbdParser.parseBasicInfo(frame)
+                        updateState { it.withBasicInfo(info, getString(R.string.status_ready_reading)) }
                     }
-                    val respCmd = currentCommand?.responseCommand?.toInt()?.and(0xFF)
-                    if (respCmd != null && frame.command == respCmd) completeCurrentCommand()
-                } catch (e: JbdParseException) {
-                    updateState { it.withConnectionState(ConnectionState.PARSE_ERROR, connected, getString(R.string.status_parse_error, e.message)) }
-                    val respCmd2 = currentCommand?.responseCommand?.toInt()?.and(0xFF)
-                    if (respCmd2 != null && frame.command == respCmd2) completeCurrentCommand()
+                    JbdCommands.CMD_CELL_VOLTAGE.toInt() and 0xFF -> {
+                        val voltages = JbdParser.parseCellVoltages(frame)
+                        updateState { it.withCellVoltages(voltages, it.status) }
+                    }
+                    else -> handleDeviceInfoFrame(frame)
                 }
+                val respCmd = currentCommand?.responseCommand?.toInt()?.and(0xFF)
+                if (respCmd != null && frame.command == respCmd) completeCurrentCommand()
+            } catch (e: JbdParseException) {
+                updateState { it.withConnectionState(ConnectionState.PARSE_ERROR, connected, getString(R.string.status_parse_error, e.message)) }
+                val respCmd2 = currentCommand?.responseCommand?.toInt()?.and(0xFF)
+                if (respCmd2 != null && frame.command == respCmd2) completeCurrentCommand()
             }
         }
     }
@@ -357,24 +418,10 @@ class BmsConnectionManager @Inject constructor(
         else -> snapshot.status ?: ""
     }
 
-    /**
-     * Applies a state change, serializing the read-modify-write on the main looper.
-     * GATT callbacks run on binder threads (no Handler was passed to connectGatt), so posting here
-     * keeps StateFlow writers single-threaded and prevents a stale snapshot read from overwriting
-     * a newer state written in between.
-     */
-    private fun updateState(snapshot: BmsUiState) {
-        if (Looper.myLooper() == Looper.getMainLooper()) repository.update(snapshot)
-        else handler.post { repository.update(snapshot) }
-    }
+    private fun updateState(snapshot: BmsUiState) = repository.update(snapshot)
 
-    private fun updateState(transform: (BmsUiState) -> BmsUiState) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            repository.update(transform(repository.getSnapshot()))
-        } else {
-            handler.post { repository.update(transform(repository.getSnapshot())) }
-        }
-    }
+    private fun updateState(transform: (BmsUiState) -> BmsUiState) =
+        repository.update(transform(repository.getSnapshot()))
 
     internal enum class CommandKind { BASIC_INFO, CELL_VOLTAGES, FACTORY_MODE, CLOSE_FACTORY_MODE, SERIAL_NUMBER, BARCODE, MANUFACTURER, BATTERY_MODEL, EXT_RATINGS, EXT_BMS_ADDRESS, EXT_BMS_MODEL }
 
