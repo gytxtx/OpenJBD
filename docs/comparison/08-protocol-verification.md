@@ -26,7 +26,7 @@ OpenJBD 与小象电动 Android `3.2.052` 的标准 BLE 只读链路一致，包
 | `0x03` 扩展倍率 | `BMSBaseInfoCMDEntity.formatParams()` 遇到标记 `136` 时，电流和剩余容量重算为原值除以 `10`。剩余容量在该分支沿用有符号高字节。 | 电流重算等价，剩余容量使用 `u16`。带标记且容量原始值大于等于 `0x8000` 时有数值差异，例如 `0x8000` 为 `3276.8 Ah` 与原版的 `-3276.8 Ah`。实际固件取值范围待确认。 [JbdParser.kt](../../app/src/main/kotlin/com/gytxtx/openjbd/protocol/JbdParser.kt) |
 | 读取时机和命令范围 | `BluetoothInfoActivity` 进入设备信息页后读扩展信息，旧固件跳过三个 `0xFA` 块，打开工厂模式成功回调会触发 `getParams2()`，其中包含 `0x15` 生产日期。`BleUtils.getICType()` 还有 `A5 00` 携带 `00 00` 的固件分支探测。 | 首轮常规轮询后排入扩展读取，无 `icType` 分支，生产日期取自 `0x03`，不单发 `0x15`。原版还支持参数修改、校准、鉴权和 `0xFFAA` 等额外流程。 [BmsConnectionManager.kt](../../app/src/main/kotlin/com/gytxtx/openjbd/BmsConnectionManager.kt) · [协议差异](02-protocol-differences.md) |
 
-OpenJBD 的三个 `0xFA` 请求使用同一响应命令字。`handleIncoming()` 以命令字推进当前请求，`applyExtendedParams()` 按响应偏移保存数据。如果上一请求超时后收到迟到的有效 `0xFA` 响应，当前请求也可能被提前完成。首轮扩展读取已经整体入队，工厂模式开启应答的非零状态也会继续推进队列。这两项是静态代码可见的失败场景。[BmsConnectionManager.kt](../../app/src/main/kotlin/com/gytxtx/openjbd/BmsConnectionManager.kt)
+三个 `0xFA` 请求共用响应命令字。OpenJBD 以命令字和响应起始偏移匹配在途请求。工厂模式开启被拒绝时跳过扩展读取，开启响应超时时尝试退出工厂模式。[BmsConnectionManager.kt](../../app/src/main/kotlin/com/gytxtx/openjbd/BmsConnectionManager.kt)
 
 ## 验证结果
 

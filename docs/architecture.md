@@ -52,7 +52,7 @@ OpenJBD 采用单一可信状态源替代传统的每个页面 ViewModel：
 
 1. **`BmsRepository`**（`@Singleton`）持有 `MutableStateFlow<BmsUiState>` 并对外暴露只读 `StateFlow<BmsUiState>`。
 2. **`BmsConnectionManager`**（`@Singleton`）是唯一的状态写入方（通过 `repository.update(...)`）。
-3. **主线程串行化**：`connectGatt` 未传 `Handler`，GATT 回调运行在 Binder 线程。`BmsConnectionManager.updateState` 会检查当前是否在主线程 Looper；若不在主线程则 `handler.post` 到主线程执行 read-modify-write，避免并发写入导致旧快照覆盖新状态。
+3. **主线程串行化**。GATT 回调投递到主线程，执行时核对回调所属的 GATT 实例。连接状态、分片缓冲、命令队列和遥测快照都在主线程修改。
 4. **不可变快照与强制重发**：`BmsUiState` 及领域模型均为不可变对象，每次状态变更通过 `with*` 方法生成新实例。由于 `StateFlow` 会过滤相等值，每次 `with*` 都会更新 `updatedAtMillis`，确保切换语言等场景调用 `refreshLocalizedStatus()` 时 UI 仍能收到更新。
 5. **界面订阅**：`MainScreen` 和 `DashboardScreen` 通过 `collectAsStateWithLifecycle()` 收集 `uiState`，在生命周期低于 `STARTED` 时自动停止收集。
 
@@ -69,15 +69,15 @@ OpenJBD 采用单一可信状态源替代传统的每个页面 ViewModel：
 ### 命令队列与轮询调度
 
 1. 启用 `NOTIFY_UUID` 的 CCCD 描述符成功后，延迟 `500 ms` 触发首轮轮询。
-2. 所有读写命令通过单条顺序队列 `ArrayDeque<CommandRequest>` 发送，由 `writeInFlight` 标记和 `2200 ms` 单命令超时定时器协调，保证同一时刻只有一条命令在途。
-3. **首个轮询周期**除了基础信息（`0x03`）和单体电压（`0x04`）外，还会一次性进入工厂模式并读取设备序列号、条码、制造商、电池型号及扩展参数（额定功率/电流、BMS 地址、BMS 型号），最后退出工厂模式；后续轮询周期仅周期性读取 `0x03` 与 `0x04`。
+2. 连接、服务发现和启用通知各有 10 秒超时。命令队列分别为 GATT 写入确认和 JBD 响应设置 2200 ms 超时。通知早于写入确认时暂存响应，确认后再推进队列。
+3. 每次连接（包括自动重连）的首轮先读基础信息和单体电压，再尝试工厂模式扩展读取。开启成功才读序列号、条码、厂商、型号和扩展参数。`0xFA` 响应以命令字和寄存器起始偏移匹配。开启请求已写入但响应超时时，跳过扩展字段并尝试退出工厂模式。后续轮询只读基础信息和单体电压。
 4. 轮询间隔由用户在设置中选择（`1s`、`2s`、`5s`、`10s`，默认 `2s`），并在整轮队列排空后按间隔调度下一轮。
 
-### 自动连接与指数退避重连
+### 自动连接与线性退避
 
 - **启动自动连接**。开启「自动连接与重连」后，`MainActivity` 启动时会尝试连接上次使用的设备。切换主题或语言时，已有连接、连接尝试和等待重连状态会跨重建保留。
-- **断线自动重连**：当连接意外断开或连接失败且自动连接已开启并存在有效设备地址时，调度 `WAITING_RECONNECT`。重连延迟从 `5 s` 起按尝试次数线性递增（`5s * attempts`），上限为 `30 s`。
-- **手动停止**：用户点击断开连接或取消重连会设置 `intentionalDisconnect = true` 并清空待执行的重连任务。
+- **断线自动重连**。重试从 5 秒开始，每次增加 5 秒，最多等待 30 秒。成功启用通知后清零重试次数。
+- **手动停止**。断开或取消重连会清除本轮任务，活动重建后也保留用户的停止操作。关闭自动重连时，等待状态同步结束。
 
 ## Jetpack Compose Material 3 界面结构
 
@@ -91,7 +91,7 @@ OpenJBD 采用单一可信状态源替代传统的每个页面 ViewModel：
   - `distributeSections(...)` 把内容区块均衡切成连续区段，`ResponsivePanels(...)` 在单列时纵向堆叠、多列时以 `Row + weight(1f)` 并排等宽面板。面板内部不使用 `height(IntrinsicSize.Min)`：`BoxWithConstraints`、`FlowRow` 等 `SubcomposeLayout` 不支持固有尺寸测量，一旦作为固有测量的子节点会直接抛异常。
 - **总览页（`OverviewScreen`）**：
   - 顶部集中展示连接状态、保护触发原因、电量、充放电状态、总电压、电流和功率。保护原因较多时，「查看全部」滚动至同页的 BMS 状态区。
-  - 首次读取时显示占位。解析异常时标注保留的最近读数，断线重连时显示倒计时与取消入口。
+  - 首次读取时显示占位。基础信息和单体电压分别记录最新读取是否有效。超时或解析异常时，保留的读数会标注为暂无新数据。断线重连时显示预计等待时间与取消入口。
   - 下方展示 MOS 开关、均衡和保护明细、容量与时间估算、电池组信息、温度，以及单体电压统计和逐节列表或网格。
   - 平板宽度下内容按「行优先」网格排布：`packRows(sections, columns)` 把区块每 `columns` 个打包成一行，每行是一个懒加载列表项（因此列内仍可滚动定位），整宽区块（单体电压）单独成行并在行内按 `240dp`/`150dp` 与字体缩放自动流成 2–6 列；「查看全部」保护时滚动到包含 BMS 状态卡的那一行。
 - **参数页（`ParametersScreen`）**：
@@ -114,5 +114,5 @@ OpenJBD 采用单一可信状态源替代传统的每个页面 ViewModel：
 ## 主题、本地化与配置存储
 
 - **主题与对比度**：`OpenJbdTheme` 从 `values/colors.xml` 与 `values-night/colors.xml` 映射 Material 3 色彩角色，`DashboardTheme` 使用高对比度遥测配色；单元测试 `Material3ResourceTest` 校验明暗主题文本与表面对比度（WCAG 4.5:1 / 3.0:1）。
-- **本地化**：支持英文（默认）和简体中文（`values-zh-rCN`），通过 `locales_config.xml` 支持 Android 13+ 系统级每应用语言设置；所有 Activity 均重写 `attachBaseContext` 应用 `AppSettings.preferredContext(newBase)`。
+- **本地化**。支持英文（默认）和简体中文（`values-zh-rCN`）。Activity 通过 `attachBaseContext` 应用语言偏好。连接状态保留字符串资源和格式化参数，切换语言时重新渲染，包括重连原因。
 - **持久化**：`AppSettings` 使用私有 `SharedPreferences`（`openjbd_settings`）存储偏好，并对旧版本以字符串保存的 `refresh_interval_ms`、`auto_connect` 和 `auto` 值自动迁移。

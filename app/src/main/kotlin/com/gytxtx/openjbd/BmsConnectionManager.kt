@@ -20,6 +20,7 @@ import androidx.annotation.MainThread
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import com.gytxtx.openjbd.ble.BleConstants
+import com.gytxtx.openjbd.ble.GattSession
 import com.gytxtx.openjbd.data.BmsRepository
 import com.gytxtx.openjbd.data.BmsStatusMessage
 import com.gytxtx.openjbd.data.BmsUiState
@@ -42,15 +43,20 @@ class BmsConnectionManager @Inject constructor(
 ) {
     // All session and command state is confined to the main looper.
     private val handler = Handler(Looper.getMainLooper())
+    private val session = GattSession<BluetoothGatt>(
+        post = { handler.post(it) },
+        postDelayed = { callback, delay -> handler.postDelayed(callback, delay) },
+        removeCallbacks = handler::removeCallbacks,
+        commandTimeoutMs = COMMAND_TIMEOUT_MS,
+        onCommandTimeout = ::handleCommandTimeout
+    )
     private val frameAssembler = JbdFrameAssembler()
     private val commandQueue = ArrayDeque<CommandRequest>()
 
     private var adapter: BluetoothAdapter? = null
-    private var gatt: BluetoothGatt? = null
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
     private var connected = false
     private var notificationsEnabled = false
-    private var writeInFlight = false
     private var pendingResponse: JbdFrame? = null
     private var currentCommand: CommandRequest? = null
     private var connectedDeviceName: String? = null
@@ -75,9 +81,9 @@ class BmsConnectionManager @Inject constructor(
         drainCommandQueue()
     }
 
-    private val commandTimeoutRunnable = Runnable {
-        val request = currentCommand ?: return@Runnable
-        if (writeInFlight) {
+    private fun handleCommandTimeout(waitingForWrite: Boolean) {
+        val request = currentCommand ?: return
+        if (waitingForWrite) {
             failConnection(ConnectionState.CONNECTION_FAILED, message(R.string.status_write_timeout))
         } else {
             frameAssembler.reset()
@@ -149,9 +155,12 @@ class BmsConnectionManager @Inject constructor(
     }
 
     private fun withCurrentGatt(source: BluetoothGatt, action: () -> Unit) {
-        // Validate after posting, since a connect or disconnect can run before this callback.
-        handler.post {
-            if (gatt === source) action()
+        session.postCallback(source) {
+            try {
+                action()
+            } catch (_: SecurityException) {
+                failConnection(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required))
+            }
         }
     }
 
@@ -212,8 +221,7 @@ class BmsConnectionManager @Inject constructor(
 
     private fun handleCharacteristicWrite(status: Int) {
         val request = currentCommand ?: return
-        if (!writeInFlight) return
-        writeInFlight = false
+        if (!session.waitingForWrite) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
             failCommand(request)
             return
@@ -222,8 +230,7 @@ class BmsConnectionManager @Inject constructor(
         if (response != null) {
             processResponse(request, response)
         } else {
-            handler.removeCallbacks(commandTimeoutRunnable)
-            handler.postDelayed(commandTimeoutRunnable, COMMAND_TIMEOUT_MS)
+            session.awaitResponse()
         }
     }
 
@@ -300,19 +307,33 @@ class BmsConnectionManager @Inject constructor(
 
     @SuppressLint("MissingPermission")
     private fun connectInternal(address: String?, name: String?, reconnect: Boolean) {
-        handler.removeCallbacks(reconnectRunnable); reconnectScheduled = false; intentionalDisconnect = false
+        disconnectInternal(publishState = false)
+        intentionalDisconnect = false
         if (!reconnect) reconnectAttempts = 0
-        if (adapter == null) { handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_UNAVAILABLE, message(R.string.status_bluetooth_unavailable), reconnect); return }
-        if (!hasConnectPermission()) { handleConnectPrecheckFailure(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required), reconnect); return }
-        if (!adapter!!.isEnabled) { handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_OFF, message(if (reconnect) R.string.status_auto_connect_bluetooth_off else R.string.status_bluetooth_off), reconnect); return }
-        disconnectInternal(false)
-        connectedDeviceAddress = address; connectedDeviceName = if (name.isNullOrEmpty()) address else name
-        publishSessionState(ConnectionState.CONNECTING, connectedDeviceName, connectedDeviceAddress,
-            message(R.string.status_connecting, connectedDeviceName))
+        val adapter = adapter
+        if (adapter == null) {
+            handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_UNAVAILABLE, message(R.string.status_bluetooth_unavailable), reconnect)
+            return
+        }
+        if (!hasConnectPermission()) {
+            handleConnectPrecheckFailure(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required), reconnect)
+            return
+        }
+        connectedDeviceAddress = address
+        connectedDeviceName = name?.takeIf { it.isNotEmpty() } ?: address
         try {
-            val device = adapter!!.getRemoteDevice(requireNotNull(address))
-            gatt = device.connectGatt(context, false, gattCallback)
-            if (gatt != null) {
+            if (!adapter.isEnabled) {
+                val resource = if (reconnect) R.string.status_auto_connect_bluetooth_off else R.string.status_bluetooth_off
+                handleConnectPrecheckFailure(ConnectionState.BLUETOOTH_OFF, message(resource), reconnect)
+                return
+            }
+            val device = adapter.getRemoteDevice(requireNotNull(address))
+            publishSessionState(
+                ConnectionState.CONNECTING, connectedDeviceName, address,
+                message(R.string.status_connecting, connectedDeviceName)
+            )
+            session.current = device.connectGatt(context, false, gattCallback)
+            if (session.current != null) {
                 scheduleSetupTimeout()
             } else {
                 failConnection(ConnectionState.CONNECTION_FAILED, message(R.string.status_connection_start_failed))
@@ -345,23 +366,27 @@ class BmsConnectionManager @Inject constructor(
 
     @SuppressLint("MissingPermission")
     private fun clearSession(disconnect: Boolean) {
-        val previousGatt = gatt
-        gatt = null
+        val previousGatt = session.detach()
         connected = false
         notificationsEnabled = false
         extendedInfoRequested = false
-        writeInFlight = false
         pendingResponse = null
         currentCommand = null
         commandQueue.clear()
         writeCharacteristic = null
         handler.removeCallbacks(pollRunnable)
         handler.removeCallbacks(setupTimeoutRunnable)
-        handler.removeCallbacks(commandTimeoutRunnable)
         frameAssembler.reset()
         if (previousGatt != null && hasConnectPermission()) {
-            if (disconnect) previousGatt.disconnect()
-            previousGatt.close()
+            try {
+                try {
+                    if (disconnect) previousGatt.disconnect()
+                } finally {
+                    previousGatt.close()
+                }
+            } catch (_: SecurityException) {
+                // BLE permission may have changed after the check.
+            }
         }
     }
 
@@ -404,11 +429,10 @@ class BmsConnectionManager @Inject constructor(
             failConnection(ConnectionState.PERMISSION_REQUIRED, message(R.string.status_auto_connect_permission_required))
             return
         }
-        val gatt = checkNotNull(gatt)
+        val gatt = checkNotNull(session.current)
         val characteristic = checkNotNull(writeCharacteristic)
         currentCommand = request
-        writeInFlight = true
-        handler.postDelayed(commandTimeoutRunnable, COMMAND_TIMEOUT_MS)
+        session.startWrite()
         val started = try {
             if (Build.VERSION.SDK_INT >= 33) {
                 gatt.writeCharacteristic(characteristic, request.command, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
@@ -430,7 +454,7 @@ class BmsConnectionManager @Inject constructor(
         val frames = frameAssembler.append(value)
         val request = currentCommand ?: return
         val frame = frames.firstOrNull(request::matches) ?: return
-        if (writeInFlight) {
+        if (session.waitingForWrite) {
             if (pendingResponse == null) pendingResponse = frame
         } else {
             processResponse(request, frame)
@@ -525,9 +549,8 @@ class BmsConnectionManager @Inject constructor(
     }
 
     private fun completeCurrentCommand() {
-        handler.removeCallbacks(commandTimeoutRunnable)
+        session.clearCommand()
         currentCommand = null
-        writeInFlight = false
         pendingResponse = null
         drainCommandQueue()
     }
